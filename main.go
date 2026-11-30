@@ -28,13 +28,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/infrapi/lib/pkg/auth"
-	"github.com/infrapi/lib/pkg/config"
-	"github.com/infrapi/lib/pkg/listener"
-	"github.com/infrapi/lib/pkg/logger"
-	"github.com/infrapi/lib/pkg/mcp"
-	"github.com/infrapi/lib/pkg/server"
-	"github.com/infrapi/lib/pkg/tofu"
+	"github.com/infrapi/kut/pkg/auth"
+	"github.com/infrapi/kut/pkg/config"
+	"github.com/infrapi/kut/pkg/listener"
+	"github.com/infrapi/kut/pkg/logger"
+	"github.com/infrapi/kut/pkg/mcp"
+	"github.com/infrapi/kut/pkg/server"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 const usage = `tofu-api serves resource types of a Terraform provider as a REST API,

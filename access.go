@@ -7,9 +7,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/infrapi/lib/pkg/auth"
-	infraerrors "github.com/infrapi/lib/pkg/errors"
-	"github.com/infrapi/lib/pkg/server"
+	"github.com/infrapi/kut/pkg/auth"
+	infraerrors "github.com/infrapi/kut/pkg/errors"
+	"github.com/infrapi/kut/pkg/server"
 )
 
 // accessChecker decides whether a token's caller may do a verb on a

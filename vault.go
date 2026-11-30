@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"strings"
 
-	infraerrors "github.com/infrapi/lib/pkg/errors"
-	infravault "github.com/infrapi/lib/pkg/vault"
+	infraerrors "github.com/infrapi/kut/pkg/errors"
+	infravault "github.com/infrapi/kut/pkg/vault"
 )
 
 // namespaceSecrets reads each namespace's provider configuration from a KV v2
@@ -22,7 +22,7 @@ type namespaceSecrets struct {
 
 // newNamespaceSecrets logs in: a login refused is a mistake in the
 // configuration, better told at startup than at each namespace's first
-// request. retries is the client's RetryCount, 0 for the lib's default.
+// request. retries is the client's RetryCount, 0 for the Kut's default.
 func newNamespaceSecrets(ctx context.Context, cfg vaultConfig, retries int) (*namespaceSecrets, error) {
 	client, err := infravault.NewClient(infravault.ClientOptions{
 		Address: cfg.Address, CACertPath: cfg.CACert, RetryCount: retries,

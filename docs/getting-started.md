@@ -68,7 +68,7 @@ attributes, error mappings, data sources and namespaces; the repository's
 [`examples/grafana/grafana.yaml`](https://github.com/infrapi/tofu-api/blob/main/examples/grafana/grafana.yaml)
 uses them.
 
-`grafana.env` holds the service's own settings, as for every infrapi/lib
+`grafana.env` holds the service's own settings, as for every infrapi/kut
 service:
 
 ```bash

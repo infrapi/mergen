@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/infrapi/lib/pkg/tofu"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // dryRun reports whether the request asks only for the plan, with

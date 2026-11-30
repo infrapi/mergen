@@ -34,7 +34,7 @@ errors: […]                        # see below
 `resources` names every resource type to expose. `gen` does not read the
 environment; `serve` stops if a variable `provider.config` names is not set.
 Server settings (address, logs) stay in `INFRAPI_*` variables, as for any
-service on the lib.
+service on Kut.
 
 See [Providers](install.md#providers), [Authentication](authentication.md),
 [Namespaces](namespaces.md), [Data sources](data-sources.md) and

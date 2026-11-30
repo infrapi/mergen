@@ -11,10 +11,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	infraerrors "github.com/infrapi/lib/pkg/errors"
-	"github.com/infrapi/lib/pkg/logger"
-	"github.com/infrapi/lib/pkg/server"
-	"github.com/infrapi/lib/pkg/tofu"
+	infraerrors "github.com/infrapi/kut/pkg/errors"
+	"github.com/infrapi/kut/pkg/logger"
+	"github.com/infrapi/kut/pkg/server"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // provider is what the handlers need from a running provider; *tofu.Provider

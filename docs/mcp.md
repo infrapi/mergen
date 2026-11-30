@@ -147,7 +147,7 @@ rotated credential applies within one. A namespace whose configuration lacks
 a key of `call_headers` is a `502 upstream_auth`; a tool's own error, a
 `422 tool_error`; the bridged server down, a retryable `502`.
 
-See lib's [mcp/bridge](https://infrapi.github.io/lib/packages/mcp/#bridging-another-mcp-server).
+See Kut's [mcp/bridge](https://infrapi.github.io/kut/packages/mcp/#bridging-another-mcp-server).
 
 ## Several APIs behind one endpoint
 

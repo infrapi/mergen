@@ -8,7 +8,7 @@ weight: 50
 
 Without `auth`, the API is open: whoever reaches it acts with the
 provider's credentials. With it, every request needs a bearer token of an
-authentication service, as infrapi/lib's `pkg/auth` checks them:
+authentication service, as infrapi/kut's `pkg/auth` checks them:
 
 ```yaml
 api:

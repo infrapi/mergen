@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zclconf/go-cty/cty"
 
-	"github.com/infrapi/lib/pkg/tofu"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // folder looks like grafana_folder, with one of everything the conversion

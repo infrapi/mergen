@@ -15,7 +15,7 @@ import (
 	"cel.dev/cel-go/ext"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/infrapi/lib/pkg/tofu"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // rule is an attribute's rules, checked against its schema and compiled.

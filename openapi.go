@@ -6,7 +6,7 @@ import (
 
 	"github.com/zclconf/go-cty/cty"
 
-	"github.com/infrapi/lib/pkg/tofu"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // object is a JSON Schema or OpenAPI node.

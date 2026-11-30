@@ -19,12 +19,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/infrapi/lib/pkg/auth"
-	"github.com/infrapi/lib/pkg/config"
-	infraerrors "github.com/infrapi/lib/pkg/errors"
-	"github.com/infrapi/lib/pkg/mcp"
-	"github.com/infrapi/lib/pkg/server"
-	"github.com/infrapi/lib/pkg/tofu"
+	"github.com/infrapi/kut/pkg/auth"
+	"github.com/infrapi/kut/pkg/config"
+	infraerrors "github.com/infrapi/kut/pkg/errors"
+	"github.com/infrapi/kut/pkg/mcp"
+	"github.com/infrapi/kut/pkg/server"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // grafanaMCP is an MCP server of read-only tools in families, as

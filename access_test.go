@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/infrapi/lib/pkg/auth"
-	"github.com/infrapi/lib/pkg/config"
-	"github.com/infrapi/lib/pkg/server"
+	"github.com/infrapi/kut/pkg/auth"
+	"github.com/infrapi/kut/pkg/config"
+	"github.com/infrapi/kut/pkg/server"
 )
 
 // fakeRBAC allows what allow says, and keeps every question it was asked.
@@ -175,7 +175,7 @@ func TestAuthService(t *testing.T) {
 	assert.Equal(t, auth.AuthorizeRequest{Namespace: "acme", Api: "grafana.infrapi.io", Resource: "folder", Verb: "create"}, checked[0])
 }
 
-// As serve sets it up: the server of infrapi/lib validates requests
+// As serve sets it up: the server of infrapi/kut validates requests
 // against a contract that requires a bearer token, authenticates them,
 // then the RBAC decides; the operational endpoints stay open.
 func TestAuthThroughTheServer(t *testing.T) {

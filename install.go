@@ -25,7 +25,7 @@ import (
 
 	"github.com/hashicorp/hcl"
 
-	"github.com/infrapi/lib/pkg/std"
+	"github.com/infrapi/kut/pkg/std"
 )
 
 // Providers named by source and version are installed as `terraform init`

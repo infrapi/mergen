@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/infrapi/lib/pkg/mcp"
+	"github.com/infrapi/kut/pkg/mcp"
 )
 
 // mcpConfig serves the API to AI agents over the Model Context Protocol, at

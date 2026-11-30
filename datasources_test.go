@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zclconf/go-cty/cty"
 
-	"github.com/infrapi/lib/pkg/auth"
-	"github.com/infrapi/lib/pkg/tofu"
+	"github.com/infrapi/kut/pkg/auth"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // folders looks like grafana_folders: arguments of every kind the query

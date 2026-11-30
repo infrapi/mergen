@@ -13,10 +13,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	infraerrors "github.com/infrapi/lib/pkg/errors"
-	"github.com/infrapi/lib/pkg/logger"
-	"github.com/infrapi/lib/pkg/server"
-	"github.com/infrapi/lib/pkg/tofu"
+	infraerrors "github.com/infrapi/kut/pkg/errors"
+	"github.com/infrapi/kut/pkg/logger"
+	"github.com/infrapi/kut/pkg/server"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // providers gives the handlers the provider that serves a namespace, and a slot

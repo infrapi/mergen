@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/infrapi/lib/pkg/auth"
+	"github.com/infrapi/kut/pkg/auth"
 )
 
 const folderPath = "/grafana/v1/namespaces/acme/folder"

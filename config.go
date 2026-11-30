@@ -268,7 +268,7 @@ func (a *apiConfig) checkNamespacePattern() error {
 
 // Root is the API's root, BasePath up to {namespace}, a final /namespaces
 // dropped: /apis/grafana.infrapi.io/v1 for
-// /apis/grafana.infrapi.io/v1/namespaces/{namespace}. infrapi/lib serves the
+// /apis/grafana.infrapi.io/v1/namespaces/{namespace}. infrapi/kut serves the
 // operational endpoints under it, <root>/-/healthz. Empty when {namespace}
 // comes first.
 func (a apiConfig) Root() string {
@@ -439,7 +439,7 @@ func expand(v any, lookup func(string) (string, bool)) (any, error) {
 }
 
 // authConfig protects the API with the authentication service of
-// infrapi/lib's pkg/auth: every request needs a bearer token it resolves
+// infrapi/kut's pkg/auth: every request needs a bearer token it resolves
 // (POST /oauth2/userinfo), and, unless authorize is false, its RBAC allows
 // the request's verb on the resource type in the namespace (pkg/auth's
 // Authorize, at the check endpoint the service's discovery document

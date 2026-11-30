@@ -13,10 +13,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	infraerrors "github.com/infrapi/lib/pkg/errors"
-	"github.com/infrapi/lib/pkg/mcp"
-	"github.com/infrapi/lib/pkg/mcp/bridge"
-	"github.com/infrapi/lib/pkg/tofu"
+	infraerrors "github.com/infrapi/kut/pkg/errors"
+	"github.com/infrapi/kut/pkg/mcp"
+	"github.com/infrapi/kut/pkg/mcp/bridge"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // bridgeConfig is another MCP server whose tools the API serves as its own

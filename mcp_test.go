@@ -16,13 +16,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/infrapi/lib/pkg/config"
-	"github.com/infrapi/lib/pkg/mcp"
-	"github.com/infrapi/lib/pkg/server"
+	"github.com/infrapi/kut/pkg/config"
+	"github.com/infrapi/kut/pkg/mcp"
+	"github.com/infrapi/kut/pkg/server"
 )
 
 // mcpEngine is the service as serve sets it up with an mcp section: the
-// lib's server, the routes, the MCP endpoint under the API's root.
+// Kut's server, the routes, the MCP endpoint under the API's root.
 func mcpEngine(t *testing.T, p provider, m *mcpConfig) string {
 	t.Helper()
 	t.Setenv("INFRAPI_CONFIG_DOTENV_FILE", "packaging/example.env")

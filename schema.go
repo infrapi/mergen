@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"sort"
 
-	infraerrors "github.com/infrapi/lib/pkg/errors"
-	"github.com/infrapi/lib/pkg/tofu"
+	infraerrors "github.com/infrapi/kut/pkg/errors"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // schemaSource is what loadSchemas needs from a running provider;
