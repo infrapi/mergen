@@ -11,7 +11,7 @@ import (
 	"github.com/infrapi/kut/pkg/tofu"
 )
 
-// The documents and prompts tofu-api generates for the MCP server, from the
+// The documents and prompts Mergen generates for the MCP server, from the
 // provider's schemas and the rules: one document per resource type and data
 // source, two prompts per resource type. A configured document or prompt of
 // the same name replaces the generated one.

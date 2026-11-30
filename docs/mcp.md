@@ -6,7 +6,7 @@ weight: 87
 
 # MCP
 
-tofu-api also serves its API to AI agents over the
+Mergen also serves its API to AI agents over the
 [Model Context Protocol](https://modelcontextprotocol.io), read only unless
 told otherwise, at
 `<root>/-/mcp` (Streamable HTTP): `/apis/telemetry.example.com/v1/-/mcp` for
@@ -18,7 +18,7 @@ rules. The `mcp` section is optional: it adds what only you know.
 ```yaml
 mcp:
   enabled: true                   # false: no MCP endpoint
-  instructions: |                 # added to what tofu-api tells every agent
+  instructions: |                 # added to what Mergen tells every agent
     A namespace is a team's Grafana organization. Folders hold its dashboards.
   writes: false                   # true: the agent may also create, update and delete
   documents:                      # context, offered as resources doc://<name>
@@ -32,7 +32,7 @@ mcp:
 ```
 
 A complete example, Grafana folders with their conventions as a document and
-a prompt: [`examples/grafana/grafana.yaml`](https://github.com/infrapi/tofu-api/blob/main/examples/grafana/grafana.yaml).
+a prompt: [`examples/grafana/grafana.yaml`](https://github.com/infrapi/mergen/blob/main/examples/grafana/grafana.yaml).
 
 ## Tools
 
@@ -78,7 +78,7 @@ it with `@`; a prompt is the command `/mcp__<server>__<prompt>`.
 
 ## Authentication
 
-The agent sends its user's bearer token; tofu-api passes it on to every call,
+The agent sends its user's bearer token; Mergen passes it on to every call,
 so the agent can do what its user can, no more. With `auth`, the endpoint
 itself also requires a valid token.
 
@@ -126,7 +126,7 @@ at start).
 
 The routes are in the contract the service serves at start, which Kayra
 reads: a role granting `mcp-prometheus` and not `mcp-loki` on the API gives
-the Prometheus tools and not the Loki ones. `tofu-api gen` writes the contract
+the Prometheus tools and not the Loki ones. `mergen gen` writes the contract
 without them: they come from the bridged server, listed at start.
 
 An agent sees each bridged tool as a tool of this server, with its own
@@ -154,5 +154,5 @@ See Kut's [mcp/bridge](https://infrapi.github.io/kut/packages/mcp/#bridging-anot
 [Ülgen](https://infrapi.github.io/ulgen/) puts this endpoint behind a single
 MCP endpoint, next to other MCP servers. The agent logs in at Kayra once and
 gets every server's tools there, with the namespace as their `tenant`
-argument. Ülgen passes the caller's token on to tofu-api, which still checks
+argument. Ülgen passes the caller's token on to Mergen, which still checks
 every call itself: `authorize: upstream`, `tenant: {argument: namespace}`.

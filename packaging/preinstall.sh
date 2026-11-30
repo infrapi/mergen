@@ -1,5 +1,5 @@
 #!/bin/sh
-getent group tofu-api >/dev/null || groupadd -r tofu-api
-getent passwd tofu-api >/dev/null ||
-    useradd -r -g tofu-api -d /etc/tofu-api -s /sbin/nologin -c "tofu-api" tofu-api
+getent group mergen >/dev/null || groupadd -r mergen
+getent passwd mergen >/dev/null ||
+    useradd -r -g mergen -d /etc/mergen -s /sbin/nologin -c "mergen" mergen
 exit 0

@@ -55,7 +55,7 @@ func TestParseSource(t *testing.T) {
 
 func TestParseCLIConfig(t *testing.T) {
 	c, err := parseCLIConfig(`
-plugin_cache_dir = "/var/lib/tofu-api/providers"
+plugin_cache_dir = "/var/lib/mergen/providers"
 disable_checkpoint = true
 provider_installation {
   network_mirror {
@@ -70,7 +70,7 @@ credentials "other.example.com" {
 }
 `)
 	require.NoError(t, err)
-	assert.Equal(t, "/var/lib/tofu-api/providers", c.PluginCacheDir)
+	assert.Equal(t, "/var/lib/mergen/providers", c.PluginCacheDir)
 	assert.Equal(t, "https://artifactory.example.com/artifactory/api/terraform/terraform-providers/providers/", c.MirrorURL.String())
 	assert.Equal(t, map[string]string{"artifactory.example.com": "secret", "other.example.com": "other"}, c.Tokens)
 
@@ -296,8 +296,8 @@ func TestConfigSourceOrBinaryPath(t *testing.T) {
 	}
 }
 
-// The installer names tofu-api to the registry or the mirror:
-// tofu-api/<version>, not Go's default.
+// The installer names Mergen to the registry or the mirror:
+// mergen/<version>, not Go's default.
 func TestInstallerUserAgent(t *testing.T) {
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.UserAgent() }))
@@ -305,5 +305,5 @@ func TestInstallerUserAgent(t *testing.T) {
 	resp, err := newInstaller(cliConfig{}).client.Get(srv.URL)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
-	assert.True(t, strings.HasPrefix(got, "tofu-api/"), "User-Agent %q", got)
+	assert.True(t, strings.HasPrefix(got, "mergen/"), "User-Agent %q", got)
 }

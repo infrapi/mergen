@@ -1,12 +1,12 @@
 ---
 title: Getting started
-description: Install tofu-api, download a provider, write one YAML file and get an HTTP API over Grafana folders, with no code.
+description: Install Mergen, download a provider, write one YAML file and get an HTTP API over Grafana folders, with no code.
 weight: 20
 ---
 
 # Getting started
 
-tofu-api turns a Terraform or OpenTofu provider into an HTTP API, with no
+Mergen turns a Terraform or OpenTofu provider into an HTTP API, with no
 code: you install one binary, give it the provider, and say in a YAML file
 which resource types to expose. This guide exposes Grafana's folders as
 `/grafana/v1/namespaces/<namespace>/folder`.
@@ -18,14 +18,14 @@ To start one locally:
 podman run -d --name grafana -p 3000:3000 docker.io/grafana/grafana:13.3.0   # admin / admin
 ```
 
-## 1. Install tofu-api
+## 1. Install Mergen
 
 With [bin](https://github.com/marcosnils/bin/), which picks the release
 archive matching your OS and architecture:
 
 ```bash
-bin install github.com/infrapi/tofu-api ~/.local/bin/tofu-api
-tofu-api version
+bin install github.com/infrapi/mergen ~/.local/bin/mergen
+mergen version
 ```
 
 The packages (rpm, deb with a systemd unit) and the container image are in
@@ -43,7 +43,7 @@ unzip terraform-provider-grafana_4.35.0_linux_amd64.zip -d providers
 ls providers   # terraform-provider-grafana_v4.35.0
 ```
 
-In production, tofu-api installs it itself from a network mirror, by
+In production, Mergen installs it itself from a network mirror, by
 `source` and `version`: see [Providers](install.md#providers).
 
 ## 3. Describe the API
@@ -65,7 +65,7 @@ resources:
 That is the whole API: its fields, types and required attributes come from
 the provider's schema. [Configuration](configuration.md) adds rules on
 attributes, error mappings, data sources and namespaces; the repository's
-[`examples/grafana/grafana.yaml`](https://github.com/infrapi/tofu-api/blob/main/examples/grafana/grafana.yaml)
+[`examples/grafana/grafana.yaml`](https://github.com/infrapi/mergen/blob/main/examples/grafana/grafana.yaml)
 uses them.
 
 `grafana.env` holds the service's own settings, as for every infrapi/kut
@@ -88,14 +88,14 @@ the API will serve, without calling Grafana. It is also the check of your
 file:
 
 ```bash
-tofu-api gen -config grafana.yaml -o grafana-v1.json
+mergen gen -config grafana.yaml -o grafana-v1.json
 ```
 
 ## 5. Run it
 
 ```bash
 export GRAFANA_URL=http://localhost:3000 GRAFANA_AUTH=admin:admin
-INFRAPI_CONFIG_DOTENV_FILE=grafana.env tofu-api serve -config grafana.yaml
+INFRAPI_CONFIG_DOTENV_FILE=grafana.env mergen serve -config grafana.yaml
 ```
 
 The contract is browsable at <http://localhost:8080/grafana/v1/-/docs>, next
@@ -114,17 +114,17 @@ curl -s localhost:8080/grafana/v1/namespaces/acme/folder/<id>
 curl -s -X DELETE localhost:8080/grafana/v1/namespaces/acme/folder/<id>
 ```
 
-The folder is in Grafana: tofu-api keeps no state, the provider reads it
+The folder is in Grafana: Mergen keeps no state, the provider reads it
 back on every call ([Mapping](mapping.md)).
 
 ## 7. Next
 
 - Another product is another file: download its provider, list its
-  resource types. Run one tofu-api per provider.
+  resource types. Run one Mergen per provider.
 - Put the API behind Kayra, with tokens and RBAC: [Authentication](authentication.md).
 - Give each namespace its own Grafana organisation or credentials:
   [Namespaces](namespaces.md).
-- Let AI agents use it: every tofu-api is also an MCP server, at
+- Let AI agents use it: every Mergen is also an MCP server, at
   `/grafana/v1/-/mcp` ([MCP](mcp.md)).
 - Deploy it with the packages or the image, providers from a mirror:
   [Install](install.md).

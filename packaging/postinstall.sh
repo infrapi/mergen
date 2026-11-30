@@ -4,6 +4,6 @@
 systemctl daemon-reload >/dev/null 2>&1 || :
 case "$1" in
     1) ;;
-    configure) [ -n "$2" ] && systemctl try-restart 'tofu-api@*.service' >/dev/null 2>&1 || : ;;
-    *) systemctl try-restart 'tofu-api@*.service' >/dev/null 2>&1 || : ;;
+    configure) [ -n "$2" ] && systemctl try-restart 'mergen@*.service' >/dev/null 2>&1 || : ;;
+    *) systemctl try-restart 'mergen@*.service' >/dev/null 2>&1 || : ;;
 esac

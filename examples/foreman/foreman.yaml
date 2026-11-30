@@ -1,10 +1,10 @@
-# Everything tofu-api needs to serve the Foreman provider: hosts, the VMs or
+# Everything mergen needs to serve the Foreman provider: hosts, the VMs or
 # bare metal Foreman provisions, and what they are built from.
 #
 #   scripts/fetch-provider.sh terraform-coop/foreman 0.7.0
 #   FOREMAN_HOSTNAME=foreman.example.com FOREMAN_CLIENT_USERNAME=admin \
 #   FOREMAN_CLIENT_PASSWORD=... FOREMAN_ORGANIZATION_ID=1 FOREMAN_LOCATION_ID=2 \
-#     tofu-api serve -config examples/foreman/foreman.yaml
+#     mergen serve -config examples/foreman/foreman.yaml
 #
 # Another provider is another file like this one, and no code.
 
@@ -41,16 +41,16 @@ provider:
 # location, and the credentials of a Foreman user limited to them, so that a
 # namespace reaches nothing of another's.
 #
-#   vault kv put secret/tofu-api/foreman/acme organization_id=3 location_id=2 \
-#     client_username=tofu-api-acme client_password=...
-#   path "secret/data/tofu-api/foreman/*" { capabilities = ["read"] }
+#   vault kv put secret/mergen/foreman/acme organization_id=3 location_id=2 \
+#     client_username=mergen-acme client_password=...
+#   path "secret/data/mergen/foreman/*" { capabilities = ["read"] }
 #
 # namespaces:
 #   vault:
 #     address: ${VAULT_ADDR}
 #     role_id: ${VAULT_ROLE_ID}
-#     secret_id_file: /etc/tofu-api/foreman.vault-secret-id   # or secret_id: ${VAULT_SECRET_ID}
-#     path: tofu-api/foreman/{namespace}                       # in the KV v2 engine at secret/
+#     secret_id_file: /etc/mergen/foreman.vault-secret-id   # or secret_id: ${VAULT_SECRET_ID}
+#     path: mergen/foreman/{namespace}                       # in the KV v2 engine at secret/
 #   # idle: 10m           # a namespace's process stops once unused that long
 #   # max_age: 1h         # or that old, so that rotated secrets are read again
 #   # max_providers: 20   # processes at once

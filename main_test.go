@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The command line: help and version on stdout, a line tofu-api does not
+// The command line: help and version on stdout, a line Mergen does not
 // understand a usage error (exit 2), before any configuration is read.
 func TestRunCommandLine(t *testing.T) {
 	for _, c := range []struct {
@@ -24,10 +24,10 @@ func TestRunCommandLine(t *testing.T) {
 	}{
 		{args: nil, stderr: "Commands:", shown: true},
 		{args: []string{"-h"}, stdout: "Usage:"},
-		{args: []string{"help"}, stdout: "tofu-api version"},
-		{args: []string{"version"}, stdout: "tofu-api "},
+		{args: []string{"help"}, stdout: "mergen version"},
+		{args: []string{"version"}, stdout: "mergen "},
 		{args: []string{"nope"}, usage: true, errContain: `unknown command "nope"`},
-		{args: []string{"gen"}, usage: true, errContain: "gen: -config is required, run 'tofu-api gen -h'"},
+		{args: []string{"gen"}, usage: true, errContain: "gen: -config is required, run 'mergen gen -h'"},
 		{args: []string{"serve", "-config", "x.yaml", "extra"}, usage: true, errContain: `serve: unexpected argument "extra"`},
 		{args: []string{"gen", "-h"}, stderr: "-o file", help: true},
 		{args: []string{"serve", "-h"}, stderr: "-config file", help: true},

@@ -24,7 +24,7 @@ data_sources:
   path: `GET` reads the data source, `POST` creates.
 - An argument is a query parameter when it is a string, a number, a bool,
   or a list or set of them (the parameter repeated). Another is set by a
-  rule, `value` or `default`, or `hidden`: tofu-api does not start
+  rule, `value` or `default`, or `hidden`: Mergen does not start
   otherwise. A parameter that is no argument is a 400.
 - It reads what the provider's configuration lets it see, the namespace's
   with `namespaces`. Nothing is kept.

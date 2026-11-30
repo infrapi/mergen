@@ -116,7 +116,7 @@ func (m *mcpConfig) enabled() bool {
 	return m == nil || m.Enabled == nil || *m.Enabled
 }
 
-// mcpOptions are the MCP server's options: what tofu-api generates, how its
+// mcpOptions are the MCP server's options: what Mergen generates, how its
 // tools map to the provider and a document per type, then the configured
 // context, whose documents and prompts replace generated ones of the same
 // name.
@@ -191,7 +191,7 @@ func mcpOptions(f configFile, a *api, bs *bridges) (mcp.Options, error) {
 	}
 
 	opts := mcp.Options{
-		Name:         "tofu-api-" + f.Provider.Name,
+		Name:         "mergen-" + f.Provider.Name,
 		Version:      version(),
 		Instructions: b.String(),
 		Writes:       m.Writes,

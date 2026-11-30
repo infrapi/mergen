@@ -32,7 +32,7 @@ import (
 // installs them, from the CLI configuration Terraform reads (the file
 // TF_CLI_CONFIG_FILE names, ~/.terraformrc otherwise):
 //
-//	plugin_cache_dir = "/var/lib/tofu-api/providers"
+//	plugin_cache_dir = "/var/lib/mergen/providers"
 //	provider_installation {
 //	  network_mirror {
 //	    url = "https://artifactory.example.com/artifactory/api/terraform/terraform-providers/providers/"
@@ -83,7 +83,7 @@ func parseSource(s string) (providerSource, error) {
 
 func (s providerSource) String() string { return s.Host + "/" + s.Namespace + "/" + s.Type }
 
-// cliConfig is what tofu-api reads of Terraform's CLI configuration.
+// cliConfig is what Mergen reads of Terraform's CLI configuration.
 type cliConfig struct {
 	PluginCacheDir string
 	MirrorURL      *url.URL
@@ -158,7 +158,7 @@ func parseCLIConfig(src string) (cliConfig, error) {
 			for _, block := range blocks(v) {
 				for method, body := range block {
 					if method != "network_mirror" {
-						return cliConfig{}, fmt.Errorf("provider_installation: %s: tofu-api installs from a network_mirror only", method)
+						return cliConfig{}, fmt.Errorf("provider_installation: %s: mergen installs from a network_mirror only", method)
 					}
 					for _, attrs := range blocks(body) {
 						s, _ := attrs["url"].(string)
@@ -177,7 +177,7 @@ func parseCLIConfig(src string) (cliConfig, error) {
 				}
 			}
 		}
-		// Anything else is Terraform's, and none of tofu-api's business.
+		// Anything else is Terraform's, and none of Mergen's business.
 	}
 	return c, nil
 }
@@ -220,8 +220,8 @@ type installer struct {
 }
 
 func newInstaller(cfg cliConfig) *installer {
-	// tofu-api/<version> in the User-Agent (std): the registry's or the
-	// mirror's logs tell tofu-api
+	// mergen/<version> in the User-Agent (std): the registry's or the
+	// mirror's logs tell Mergen
 	return &installer{cfg: cfg, client: std.UserAgentClient(&http.Client{Timeout: 10 * time.Minute})}
 }
 

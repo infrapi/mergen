@@ -43,12 +43,12 @@ func (h *handlers) authorizeResource(resource string, hasID func(*gin.Context) b
 		token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer ")
 		token = strings.TrimSpace(token)
 		if !ok || token == "" {
-			server.AbortError(c, infraerrors.New(http.StatusUnauthorized, "tofu-api.authorize", "missing bearer token"))
+			server.AbortError(c, infraerrors.New(http.StatusUnauthorized, "mergen.authorize", "missing bearer token"))
 			return
 		}
 		verb, err := auth.VerbFor(c.Request.Method, hasID(c))
 		if err != nil {
-			server.AbortError(c, infraerrors.New(http.StatusMethodNotAllowed, "tofu-api.authorize", "%s", err))
+			server.AbortError(c, infraerrors.New(http.StatusMethodNotAllowed, "mergen.authorize", "%s", err))
 			return
 		}
 		if dryRun(c) {
@@ -65,7 +65,7 @@ func (h *handlers) authorizeResource(resource string, hasID func(*gin.Context) b
 			if reason == "" {
 				reason = "not authorized"
 			}
-			server.AbortError(c, infraerrors.New(http.StatusForbidden, "tofu-api.authorize",
+			server.AbortError(c, infraerrors.New(http.StatusForbidden, "mergen.authorize",
 				"%s %s in namespace %q: %s", verb, resource, c.Param("namespace"), reason))
 			return
 		}

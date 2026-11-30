@@ -26,15 +26,15 @@ namespaces:
     role_id: ${VAULT_ROLE_ID}
     secret_id_file: /run/secrets/vault-secret-id   # read at each login; or secret_id
     # mount: secret                          # where the KV v2 engine is mounted; kv-{namespace} for one per namespace
-    path: tofu-api/foreman/{namespace}   # under the mount; mount or path must have {namespace}
+    path: mergen/foreman/{namespace}   # under the mount; mount or path must have {namespace}
   # idle: 10m
   # max_age: 1h
   # max_providers: 20
 ```
 
 ```sh
-vault kv put secret/tofu-api/foreman/acme organization_id=3 location_id=2 \
-  client_username=tofu-api-acme client_password=...   # a user limited to acme's organization
+vault kv put secret/mergen/foreman/acme organization_id=3 location_id=2 \
+  client_username=mergen-acme client_password=...   # a user limited to acme's organization
 ```
 
 A namespace exists for the service once its secret does, which needs its

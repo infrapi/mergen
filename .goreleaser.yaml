@@ -1,10 +1,10 @@
 version: 2
 
-project_name: tofu-api
+project_name: mergen
 
 builds:
-  - id: tofu-api
-    binary: tofu-api
+  - id: mergen
+    binary: mergen
     env:
       - CGO_ENABLED=0
     goos: [linux]
@@ -18,50 +18,50 @@ archives:
       - LICENSE
       - README.md
       - examples/**/*
-      - packaging/tofu-api@.service
+      - packaging/mergen@.service
       - packaging/example.env
       - packaging/example.secrets
 
 nfpms:
   - id: default
-    package_name: tofu-api
+    package_name: mergen
     file_name_template: "{{ .ConventionalFileName }}"
     vendor: InfraPI
-    homepage: https://github.com/infrapi/tofu-api
+    homepage: https://github.com/infrapi/mergen
     maintainer: InfraPI <https://github.com/infrapi>
     description: REST API over an OpenTofu-protocol provider, an instance per provider.
     license: Apache-2.0
     formats: [rpm, deb]
     bindir: /usr/bin
     contents:
-      - src: packaging/tofu-api@.service
-        dst: /usr/lib/systemd/system/tofu-api@.service
+      - src: packaging/mergen@.service
+        dst: /usr/lib/systemd/system/mergen@.service
         file_info:
           mode: 0644
       # A provider's files: <provider>.yaml, .env, .secrets; none is shipped.
-      - dst: /etc/tofu-api
+      - dst: /etc/mergen
         type: dir
         file_info:
           mode: 0750
           owner: root
-          group: tofu-api
+          group: mergen
       - src: README.md
-        dst: /usr/share/doc/tofu-api/README.md
+        dst: /usr/share/doc/mergen/README.md
         type: doc
         file_info:
           mode: 0644
       - src: LICENSE
-        dst: /usr/share/doc/tofu-api/LICENSE
+        dst: /usr/share/doc/mergen/LICENSE
         type: doc
         file_info:
           mode: 0644
       - src: packaging/example.env
-        dst: /usr/share/doc/tofu-api/examples/example.env
+        dst: /usr/share/doc/mergen/examples/example.env
         type: doc
         file_info:
           mode: 0644
       - src: packaging/example.secrets
-        dst: /usr/share/doc/tofu-api/examples/example.secrets
+        dst: /usr/share/doc/mergen/examples/example.secrets
         type: doc
         file_info:
           mode: 0644
@@ -81,11 +81,11 @@ checksum:
 # minor (0.5) and latest, the last two only for a release that is not a
 # pre-release. The CI logs in to ghcr.io first.
 dockers_v2:
-  - id: tofu-api
-    ids: [tofu-api]
+  - id: mergen
+    ids: [mergen]
     dockerfile: Dockerfile
     images:
-      - ghcr.io/infrapi/tofu-api
+      - ghcr.io/infrapi/mergen
     tags:
       - "{{ .Version }}"
       - "{{ if not .Prerelease }}{{ .Major }}.{{ .Minor }}{{ end }}"
@@ -94,10 +94,10 @@ dockers_v2:
       - linux/amd64
       - linux/arm64
     labels:
-      org.opencontainers.image.title: tofu-api
-      org.opencontainers.image.description: tofu-api, an InfraPI API over an OpenTofu-protocol provider
-      org.opencontainers.image.source: https://github.com/infrapi/tofu-api
-      org.opencontainers.image.url: https://github.com/infrapi/tofu-api
+      org.opencontainers.image.title: mergen
+      org.opencontainers.image.description: mergen, an InfraPI API over an OpenTofu-protocol provider
+      org.opencontainers.image.source: https://github.com/infrapi/mergen
+      org.opencontainers.image.url: https://github.com/infrapi/mergen
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.created: "{{ .Date }}"
@@ -111,7 +111,7 @@ snapshot:
 release:
   github:
     owner: infrapi
-    name: tofu-api
+    name: mergen
   mode: keep-existing
 
 changelog:

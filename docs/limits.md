@@ -1,12 +1,12 @@
 ---
 title: Limits
-description: Known limits of tofu-api, from inferred replacements to provider retries, and what it does not cover.
+description: Known limits of Mergen, from inferred replacements to provider retries, and what it does not cover.
 weight: 110
 ---
 
 # Limits
 
-- **Replacement is inferred.** `pkg/tofu` (v0.8.0) sees a replacement when
+- **Replacement is inferred.** Kut's `pkg/tofu` sees a replacement when
   the plan makes the `id` unknown, and `PUT` is then a 409: the caller
   deletes and creates, and gets a new id. Changes it misses are applied as
   if in place: `random_string` from `length: 8` to `12` returns 200 with an

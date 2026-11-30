@@ -1,10 +1,10 @@
 ---
-title: tofu-api
+title: Mergen
 description: Exposes resource types of an OpenTofu-protocol provider as an HTTP API with an OpenAPI contract, and as MCP tools for AI agents, with no code per resource.
 weight: 10
 ---
 
-# tofu-api
+# Mergen
 
 > Early stage: tested live with the Grafana and random providers; the Foreman
 > example's contract is generated from the provider's schemas, its calls not
@@ -51,7 +51,7 @@ A Terraform provider is that client, already written:
   computed, sensitive, what forces a replacement), import by id, and the
   product's errors.
 
-tofu-api runs the provider as Terraform does, over the plugin protocol, but
+Mergen runs the provider as Terraform does, over the plugin protocol, but
 without Terraform: no HCL, no state file. Callers that are not
 Terraform, such as a portal, a script or another service, get a plain REST
 API with an OpenAPI contract. What is left to write is what is specific to
@@ -70,7 +70,7 @@ provider is a bug in the API. See [Limits](limits.md).
 
 ## For AI agents
 
-Every tofu-api is also an MCP server, natively: no plugin, no code, no
+Every Mergen is also an MCP server, natively: no plugin, no code, no
 separate service. An agent such as Claude Code connects to `<root>/-/mcp`
 with its user's token and gets:
 
@@ -97,7 +97,7 @@ the configuration allows it. See [MCP](mcp.md).
 | Page | What |
 |---|---|
 | [Getting started](getting-started.md) | install, download a provider, write one file: an API over Grafana folders, no code |
-| [Install](install.md) | release packages, files under `/etc/tofu-api`, installing providers from a mirror |
+| [Install](install.md) | release packages, files under `/etc/mergen`, installing providers from a mirror |
 | [Configuration](configuration.md) | the per-provider YAML file |
 | [Authentication](authentication.md) | bearer tokens and RBAC with `auth` |
 | [Namespaces](namespaces.md) | a provider process per namespace, credentials from Vault |

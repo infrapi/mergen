@@ -1,5 +1,5 @@
 TEST ?= $$(go list ./...)
-APP_NAME = tofu-api
+APP_NAME = mergen
 BUILD_DIR = $(PWD)/dist
 CONFIG ?=
 SHELL := /bin/bash

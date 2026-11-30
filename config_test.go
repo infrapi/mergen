@@ -118,7 +118,7 @@ namespaces:
     address: ${VAULT_ADDR}
     role_id: ${VAULT_ROLE_ID}
     secret_id_file: /run/secrets/vault-secret-id
-    path: tofu-api/grafana/{namespace}
+    path: mergen/grafana/{namespace}
 resources:
   grafana_folder: {}
 `), "grafana.yaml")
@@ -126,7 +126,7 @@ resources:
 	require.NotNil(t, f.Namespaces)
 	assert.Equal(t, namespacesConfig{Idle: 10 * time.Minute, MaxAge: time.Hour, MaxProviders: 20, Vault: vaultConfig{
 		Address: "${VAULT_ADDR}", AppRoleMount: "approle", RoleID: "${VAULT_ROLE_ID}",
-		SecretIDFile: "/run/secrets/vault-secret-id", Mount: "secret", Path: "tofu-api/grafana/{namespace}",
+		SecretIDFile: "/run/secrets/vault-secret-id", Mount: "secret", Path: "mergen/grafana/{namespace}",
 	}}, *f.Namespaces)
 
 	env := map[string]string{"VAULT_ADDR": "https://vault:8200", "VAULT_ROLE_ID": "role"}

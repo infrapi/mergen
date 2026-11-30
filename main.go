@@ -1,12 +1,12 @@
-// Command tofu-api exposes resource types of an OpenTofu-protocol
+// Command Mergen exposes resource types of an OpenTofu-protocol
 // provider as an HTTP API, without writing code per resource: it reads each
 // type's schema from the provider, generates the OpenAPI contract from it,
 // and serves create/read/update/delete through pkg/tofu. One configuration
 // file per provider says which, and how (see configFile).
 //
-//	tofu-api serve -config <provider>.yaml
-//	tofu-api gen   -config <provider>.yaml [-o <provider>-v1.json]
-//	tofu-api version
+//	mergen serve -config <provider>.yaml
+//	mergen gen   -config <provider>.yaml [-o <provider>-v1.json]
+//	mergen version
 //
 // The service keeps no state: the caller keeps the id a create returns.
 package main
@@ -37,13 +37,13 @@ import (
 	"github.com/infrapi/kut/pkg/tofu"
 )
 
-const usage = `tofu-api serves resource types of a Terraform provider as a REST API,
+const usage = `mergen serves resource types of a Terraform provider as a REST API,
 with the OpenAPI contract generated from their schemas.
 
 Usage:
-  tofu-api serve -config <provider>.yaml
-  tofu-api gen   -config <provider>.yaml [-o <file>]
-  tofu-api version
+  mergen serve -config <provider>.yaml
+  mergen gen   -config <provider>.yaml [-o <file>]
+  mergen version
 
 Commands:
   serve    serve the API of the configuration's provider
@@ -57,7 +57,7 @@ README). A provider named by source is installed from the network mirror of
 Terraform's CLI configuration, TF_CLI_CONFIG_FILE. serve reads its settings
 from the environment, INFRAPI_*.
 
-Run 'tofu-api <command> -h' for its flags.
+Run 'mergen <command> -h' for its flags.
 `
 
 func main() {
@@ -67,15 +67,15 @@ func main() {
 	case errors.Is(err, errShown):
 		os.Exit(2)
 	case errors.As(err, new(usageError)):
-		fmt.Fprintln(os.Stderr, "tofu-api:", err)
+		fmt.Fprintln(os.Stderr, "mergen:", err)
 		os.Exit(2)
 	default:
-		fmt.Fprintln(os.Stderr, "tofu-api:", err)
+		fmt.Fprintln(os.Stderr, "mergen:", err)
 		os.Exit(1)
 	}
 }
 
-// usageError is a command line tofu-api does not understand: exit 2.
+// usageError is a command line Mergen does not understand: exit 2.
 type usageError string
 
 func (e usageError) Error() string { return string(e) }
@@ -96,24 +96,24 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 		_, err := fmt.Fprint(stdout, usage)
 		return err
 	case "version", "-version", "--version":
-		_, err := fmt.Fprintln(stdout, "tofu-api", version())
+		_, err := fmt.Fprintln(stdout, "mergen", version())
 		return err
 	case "gen", "serve":
 	default:
-		return usageError(fmt.Sprintf("unknown command %q, run 'tofu-api -h' for the usage", cmd))
+		return usageError(fmt.Sprintf("unknown command %q, run 'mergen -h' for the usage", cmd))
 	}
 
-	fs := flag.NewFlagSet("tofu-api "+cmd, flag.ContinueOnError)
+	fs := flag.NewFlagSet("mergen "+cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	path := fs.String("config", "", "the provider's configuration `file` (required)")
 	out := new(string)
 	if cmd == "gen" {
 		out = fs.String("o", "-", "where to write the contract: a `file`, or - for stdout")
 	}
-	header := "Usage: tofu-api serve -config <provider>.yaml\n\n" +
+	header := "Usage: mergen serve -config <provider>.yaml\n\n" +
 		"Serves the API of the configuration's provider; settings from INFRAPI_*.\n\n"
 	if cmd == "gen" {
-		header = "Usage: tofu-api gen -config <provider>.yaml [-o <file>]\n\n" +
+		header = "Usage: mergen gen -config <provider>.yaml [-o <file>]\n\n" +
 			"Checks the configuration as serve does at start, against the provider's\n" +
 			"schemas, without its credentials, and writes the OpenAPI contract.\n\n"
 	}
@@ -138,9 +138,9 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 	}
 	switch {
 	case fs.NArg() > 0:
-		return usageError(fmt.Sprintf("%s: unexpected argument %q, run 'tofu-api %[1]s -h' for the usage", cmd, fs.Arg(0)))
+		return usageError(fmt.Sprintf("%s: unexpected argument %q, run 'mergen %[1]s -h' for the usage", cmd, fs.Arg(0)))
 	case *path == "":
-		return usageError(fmt.Sprintf("%s: -config is required, run 'tofu-api %[1]s -h' for the usage", cmd))
+		return usageError(fmt.Sprintf("%s: -config is required, run 'mergen %[1]s -h' for the usage", cmd))
 	}
 	f, err := readConfig(*path)
 	if err != nil {

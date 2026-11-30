@@ -1,8 +1,8 @@
-# tofu-api's CI.
+# mergen's CI.
 # infrapi/ci's Go workflow: the checks on a push or a pull request; on a push
 # to main, go-semantic-release makes the version and the GitHub release from
 # the conventional commits, then GoReleaser adds the archives, the rpm and deb
-# packages, and pushes the image ghcr.io/infrapi/tofu-api; the portal
+# packages, and pushes the image ghcr.io/infrapi/mergen; the portal
 # (infrapi/docs) and the org profile (infrapi/.github) are told after a
 # release, a change to docs/ or a manual run. Its inputs:
 # https://github.com/infrapi/ci
@@ -25,7 +25,7 @@ jobs:
       contents: write   # the tag and the release
       packages: write   # the image, on ghcr.io
     with:
-      binary: tofu-api
+      binary: mergen
       main: .
       release: semantic
       docker: true

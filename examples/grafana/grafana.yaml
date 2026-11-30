@@ -1,9 +1,9 @@
-# tofu-api serving the Grafana provider: folders as an API, and as MCP tools
+# mergen serving the Grafana provider: folders as an API, and as MCP tools
 # for AI agents.
 #
 #   scripts/fetch-provider.sh grafana/grafana 4.35.0
 #   GRAFANA_URL=http://localhost:3000 GRAFANA_AUTH=admin:admin \
-#     tofu-api serve -config examples/grafana/grafana.yaml
+#     mergen serve -config examples/grafana/grafana.yaml
 #
 # The paths start with /grafana/v1/namespaces/{namespace}; the MCP endpoint
 # is /grafana/v1/-/mcp:
@@ -11,8 +11,8 @@
 #   claude mcp add --transport http grafana http://localhost:8080/grafana/v1/-/mcp
 
 provider:
-  # As scripts/fetch-provider.sh prints it, relative to where tofu-api runs.
-  # Or, installed by tofu-api from a network mirror (see docs/install.md):
+  # As scripts/fetch-provider.sh prints it, relative to where mergen runs.
+  # Or, installed by mergen from a network mirror (see docs/install.md):
   #   source: grafana/grafana
   #   version: 4.35.0
   binary_path: providers/registry.terraform.io/grafana/grafana/4.35.0/linux_amd64/terraform-provider-grafana_v4.35.0

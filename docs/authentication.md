@@ -22,7 +22,7 @@ auth:
 
 - **Who**: a request without a token, or with one the service refuses, is
   a 401. The service decides which tokens are valid (an identity
-  provider's, a service account's); tofu-api takes bearer tokens only.
+  provider's, a service account's); Mergen takes bearer tokens only.
 - **What**: the RBAC is asked whether the token's caller may do the
   request's verb on the resource type in the path's namespace: `create`
   (POST), `get` (GET), `update` (PUT), `delete` (DELETE), on `host` for
@@ -35,7 +35,7 @@ auth:
 - The contract declares a bearer scheme: Swagger UI's Authorize button
   sends it with Try it out.
 - The provider's credentials do not change: the token says who may call
-  tofu-api, not what the provider may do. A proxy in front of tofu-api
+  Mergen, not what the provider may do. A proxy in front of Mergen
   must pass `Authorization` on as it is.
 - A request is checked against the contract before its token: a body the
   contract refuses is a 400 even without one.

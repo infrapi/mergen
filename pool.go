@@ -350,7 +350,7 @@ func (pl *pool) close(stop []*instance) {
 	}
 }
 
-// Why an instance stops, as tofu_api_provider_stops_total counts them.
+// Why an instance stops, as mergen_provider_stops_total counts them.
 const (
 	stopIdle     = "idle"
 	stopMaxAge   = "max_age"

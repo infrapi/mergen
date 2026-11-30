@@ -29,8 +29,8 @@ type fakeVault struct {
 
 func newFakeVault(t *testing.T) (*fakeVault, *httptest.Server) {
 	f := &fakeVault{valid: map[string]bool{}, secrets: map[string]map[string]any{
-		"/v1/secret/data/tofu-api/grafana/acme": {"auth": "glsa_acme"},
-		"/v1/kv-acme/data/grafana":              {"auth": "glsa_kv_acme"},
+		"/v1/secret/data/mergen/grafana/acme": {"auth": "glsa_acme"},
+		"/v1/kv-acme/data/grafana":            {"auth": "glsa_kv_acme"},
 	}, denied: map[string]bool{"/v1/kv-denied/data/grafana": true}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
@@ -79,7 +79,7 @@ func (f *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func testSecrets(t *testing.T, addr string, cfg vaultConfig) (*namespaceSecrets, error) {
 	t.Helper()
 	cfg.Address, cfg.AppRoleMount, cfg.RoleID, cfg.Mount = addr, "approle", "role", "secret"
-	cfg.Path = "tofu-api/grafana/{namespace}"
+	cfg.Path = "mergen/grafana/{namespace}"
 	return newNamespaceSecrets(context.Background(), cfg, -1)
 }
 
