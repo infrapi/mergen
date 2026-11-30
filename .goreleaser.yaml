@@ -30,7 +30,7 @@ nfpms:
     homepage: https://github.com/infrapi/tofu-api
     maintainer: InfraPI <https://github.com/infrapi>
     description: REST API over an OpenTofu-protocol provider, an instance per provider.
-    license: MIT
+    license: Apache-2.0
     formats: [rpm, deb]
     bindir: /usr/bin
     contents:
@@ -101,7 +101,7 @@ dockers_v2:
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.created: "{{ .Date }}"
-      org.opencontainers.image.licenses: MIT
+      org.opencontainers.image.licenses: Apache-2.0
 
 snapshot:
   version_template: "{{ incpatch .Version }}-next"

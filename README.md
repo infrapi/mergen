@@ -94,4 +94,4 @@ or `go install`: see [Install](docs/install.md).
 
 ## License
 
-[MIT](LICENSE)
+Apache 2.0, see [LICENSE](LICENSE).
