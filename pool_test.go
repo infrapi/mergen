@@ -249,11 +249,11 @@ func TestPoolStatus(t *testing.T) {
 // The metrics follow the processes: running, started and stopped, by
 // reason.
 func TestPoolMetrics(t *testing.T) {
-	running := testutil.ToFloat64(providersRunning)
-	ok := testutil.ToFloat64(providerStarts.WithLabelValues("ok"))
-	failed := testutil.ToFloat64(providerStarts.WithLabelValues("failed"))
-	idle := testutil.ToFloat64(providerStops.WithLabelValues(stopIdle))
-	shutdown := testutil.ToFloat64(providerStops.WithLabelValues(stopShutdown))
+	running := testutil.ToFloat64(providersRunning.WithLabelValues("grafana"))
+	ok := testutil.ToFloat64(providerStarts.WithLabelValues("grafana", "ok"))
+	failed := testutil.ToFloat64(providerStarts.WithLabelValues("grafana", "failed"))
+	idle := testutil.ToFloat64(providerStops.WithLabelValues("grafana", stopIdle))
+	shutdown := testutil.ToFloat64(providerStops.WithLabelValues("grafana", stopShutdown))
 
 	namespaces := testNamespaces
 	namespaces.MaxProviders = 3 // the unknown namespace stops no one
@@ -262,17 +262,17 @@ func TestPoolMetrics(t *testing.T) {
 	tp.use(t, "beta")
 	_, _, err := tp.acquire(context.Background(), "unknown")
 	require.Error(t, err)
-	assert.Equal(t, running+2, testutil.ToFloat64(providersRunning))
-	assert.Equal(t, ok+2, testutil.ToFloat64(providerStarts.WithLabelValues("ok")))
-	assert.Equal(t, failed+1, testutil.ToFloat64(providerStarts.WithLabelValues("failed")))
+	assert.Equal(t, running+2, testutil.ToFloat64(providersRunning.WithLabelValues("grafana")))
+	assert.Equal(t, ok+2, testutil.ToFloat64(providerStarts.WithLabelValues("grafana", "ok")))
+	assert.Equal(t, failed+1, testutil.ToFloat64(providerStarts.WithLabelValues("grafana", "failed")))
 
 	tp.wait(11 * time.Minute)
 	tp.use(t, "beta")
 	tp.sweep()
-	assert.Equal(t, running+1, testutil.ToFloat64(providersRunning))
-	assert.Equal(t, idle+1, testutil.ToFloat64(providerStops.WithLabelValues(stopIdle)))
+	assert.Equal(t, running+1, testutil.ToFloat64(providersRunning.WithLabelValues("grafana")))
+	assert.Equal(t, idle+1, testutil.ToFloat64(providerStops.WithLabelValues("grafana", stopIdle)))
 
 	require.NoError(t, tp.Close())
-	assert.Equal(t, running, testutil.ToFloat64(providersRunning))
-	assert.Equal(t, shutdown+1, testutil.ToFloat64(providerStops.WithLabelValues(stopShutdown)))
+	assert.Equal(t, running, testutil.ToFloat64(providersRunning.WithLabelValues("grafana")))
+	assert.Equal(t, shutdown+1, testutil.ToFloat64(providerStops.WithLabelValues("grafana", stopShutdown)))
 }

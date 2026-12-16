@@ -165,12 +165,12 @@ func (pl *pool) launch(in *instance) {
 		}
 		in.retired = true
 		pl.mu.Unlock()
-		providerStarts.WithLabelValues("failed").Inc()
-		logger.L().Warn("provider of a namespace failed to start", logger.String("namespace", in.namespace), logger.Err(in.err))
+		providerStarts.WithLabelValues(pl.name, "failed").Inc()
+		logger.L().Warn("provider of a namespace failed to start", logger.String("provider", pl.name), logger.String("namespace", in.namespace), logger.Err(in.err))
 	} else {
-		providerStarts.WithLabelValues("ok").Inc()
-		providersRunning.Inc()
-		logger.L().Info("provider of a namespace started", logger.String("namespace", in.namespace))
+		providerStarts.WithLabelValues(pl.name, "ok").Inc()
+		providersRunning.WithLabelValues(pl.name).Inc()
+		logger.L().Info("provider of a namespace started", logger.String("provider", pl.name), logger.String("namespace", in.namespace))
 	}
 	close(in.ready)
 }
@@ -226,7 +226,7 @@ func (w *watched) check(err error) error {
 	}
 	w.pl.mu.Lock()
 	if w.pl.namespaces[w.in.namespace] == w.in {
-		logger.L().Warn("provider of a namespace does not answer: replaced on the next request", logger.String("namespace", w.in.namespace), logger.Err(err))
+		logger.L().Warn("provider of a namespace does not answer: replaced on the next request", logger.String("provider", w.pl.name), logger.String("namespace", w.in.namespace), logger.Err(err))
 		w.pl.retire(w.in, nil, stopGone) // the call holds it: its release stops it
 	}
 	w.pl.mu.Unlock()
@@ -305,7 +305,7 @@ func (pl *pool) Close() error {
 		<-in.ready
 		if in.p != nil {
 			errs = append(errs, in.p.Close())
-			stopped(in)
+			pl.stopped(in)
 		}
 	}
 	return errors.Join(errs...)
@@ -339,16 +339,16 @@ func (pl *pool) close(stop []*instance) {
 			continue
 		}
 		err := in.p.Close()
-		stopped(in)
+		pl.stopped(in)
 		if err != nil {
 			if in.reason == stopGone { // as when the process died: nothing left to stop
-				logger.L().Info("provider of a namespace was already stopped", logger.String("namespace", in.namespace), logger.Err(err))
+				logger.L().Info("provider of a namespace was already stopped", logger.String("provider", pl.name), logger.String("namespace", in.namespace), logger.Err(err))
 				continue
 			}
-			logger.L().Error("provider of a namespace failed to stop", logger.String("namespace", in.namespace), logger.Err(err))
+			logger.L().Error("provider of a namespace failed to stop", logger.String("provider", pl.name), logger.String("namespace", in.namespace), logger.Err(err))
 			continue
 		}
-		logger.L().Info("provider of a namespace stopped", logger.String("namespace", in.namespace))
+		logger.L().Info("provider of a namespace stopped", logger.String("provider", pl.name), logger.String("namespace", in.namespace))
 	}
 }
 
@@ -362,9 +362,9 @@ const (
 )
 
 // stopped counts the instance's process as stopped.
-func stopped(in *instance) {
-	providersRunning.Dec()
-	providerStops.WithLabelValues(in.reason).Inc()
+func (pl *pool) stopped(in *instance) {
+	providersRunning.WithLabelValues(pl.name).Dec()
+	providerStops.WithLabelValues(pl.name, in.reason).Inc()
 }
 
 func started(in *instance) bool {
