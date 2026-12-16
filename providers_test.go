@@ -86,6 +86,8 @@ func TestParseConfigProvidersRejects(t *testing.T) {
 		"no base_path":           two + "resources:\n  vsphere_virtual_machine: {}\n",
 		"{provider}, several":    "api:\n  base_path: /{provider}/v1/namespaces/{namespace}\n" + two + "resources:\n  vsphere_virtual_machine: {}\n",
 		"no {provider} in vault": api + two + "resources:\n  vsphere_virtual_machine: {}\n" + strings.Replace(vault, "%s", "services/{namespace}", 1),
+		"own vault, no namespaces": api + "providers:\n  dns:\n    binary_path: ./d\n    vault: {path: services/dns}\n" +
+			"resources:\n  dns_a_record: {}\n",
 		"a bridge, no provider": api + two + "resources:\n  vsphere_virtual_machine: {}\n" +
 			"mcp:\n  bridges:\n    - {name: g, url: http://x, tools: [{match: x, resource: mcp-y}]}\n",
 		"a provider's bad error rule": api + "providers:\n  dns:\n    binary_path: ./d\n    errors: [{code: x, match: '(', status: 409}]\n" +
@@ -100,11 +102,16 @@ func TestParseConfigProvidersRejects(t *testing.T) {
 }
 
 // Each provider reads its own secret, {provider} its name: a namespace
-// without one is a 404 on that provider only.
+// without one is a 404 on that provider only; a provider's own path without
+// {namespace} is one secret every namespace shares.
 func TestProvidersSecrets(t *testing.T) {
 	fv, srv := newFakeVault(t)
 	fv.secrets["/v1/secret/data/services/vsphere_dc1/acme"] = map[string]any{"user": "acme-dc1"}
-	f, err := parseConfig([]byte(testProviders+strings.Replace(testProvidersNamespaces, "%s", srv.URL, 1)), "compute.yaml")
+	fv.secrets["/v1/secret/data/services/dns"] = map[string]any{"key_secret": "shared"}
+	// dns's secret, every namespace's
+	src := strings.Replace(testProviders, "    config: {update: {server: ns1.example.com}}\n",
+		"    config: {update: {server: ns1.example.com}}\n    vault: {path: services/dns}\n", 1)
+	f, err := parseConfig([]byte(src+strings.Replace(testProvidersNamespaces, "%s", srv.URL, 1)), "compute.yaml")
 	require.NoError(t, err)
 
 	sp, err := startProviders(context.Background(), f)
@@ -120,6 +127,11 @@ func TestProvidersSecrets(t *testing.T) {
 	_, err = sp.configs["vsphere_dc2"].of(ctx, "acme")
 	assert.Equal(t, http.StatusNotFound, infraerrors.ErrorCode(err), "no secret for dc2: acme does not reach it")
 
+	for _, ns := range []string{"acme", "beta"} {
+		c, err = sp.configs["dns"].of(ctx, ns)
+		require.NoError(t, err, ns)
+		assert.Equal(t, "shared", c["key_secret"], "one secret for every namespace")
+	}
 	assert.Equal(t, 1, fv.logins, "one login for every provider")
 }
 

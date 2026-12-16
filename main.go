@@ -414,7 +414,15 @@ func startProviders(ctx context.Context, f configFile) (sp *startedProviders, er
 			continue
 		}
 
-		secrets := v.at(vc.secretPlace(name))
+		mount, path := vc.secretPlace(name, pc)
+		if pc.Vault != nil {
+			x, err := expand(path, os.LookupEnv)
+			if err != nil {
+				return nil, fmt.Errorf("providers.%s.vault.path: %w", name, err)
+			}
+			path, _ = x.(string) // expand turns a string into a string
+		}
+		secrets := v.at(mount, path)
 		configs.secret = secrets.namespaceConfig
 		pl := newPool(name, func(ctx context.Context, namespace string) (process, error) {
 			secret, err := secrets.namespaceConfig(ctx, namespace)

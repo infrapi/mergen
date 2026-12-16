@@ -118,6 +118,15 @@ type providerConfig struct {
 	// Errors are this provider's error rules, tried before the top-level
 	// ones.
 	Errors []errorRuleSpec `yaml:"errors"`
+	// Vault is where this provider's secret is, over namespaces.vault's:
+	// a path without {namespace} is one secret every namespace shares.
+	Vault *providerVault `yaml:"vault"`
+}
+
+// providerVault is a provider's own place in Vault, under namespaces.vault.
+type providerVault struct {
+	Mount string `yaml:"mount"`
+	Path  string `yaml:"path"`
 }
 
 // namespacesConfig gives each namespace a process of each provider, configured
@@ -154,8 +163,9 @@ type vaultConfig struct {
 	Mount string `yaml:"mount"`
 	// Path is the namespace's secret under Mount, {namespace} and {provider}
 	// (the provider's name) replaced. Mount or Path must have {namespace}: a
-	// secret all namespaces share would give them the same credentials. With
-	// several providers, they must have {provider} too.
+	// secret all namespaces share would give them the same credentials, which
+	// only a provider's own vault.path may. With several providers, they must
+	// have {provider} too.
 	Path string `yaml:"path"`
 }
 
@@ -213,7 +223,7 @@ func parseConfig(src []byte, filename string) (configFile, error) {
 		return configFile{}, fmt.Errorf("%s: providers: name at least one provider, by its types' prefix", filename)
 	}
 	for _, name := range f.providerNames() {
-		p, err := checkProvider(name, f.Providers[name])
+		p, err := checkProvider(name, f.Providers[name], f.Namespaces != nil)
 		if err != nil {
 			return configFile{}, fmt.Errorf("%s: providers.%s: %w", filename, name, err)
 		}
@@ -265,7 +275,7 @@ var providerEntry = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 var resourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // checkProvider sets a provider's defaults and refuses what would not start.
-func checkProvider(name string, p providerConfig) (providerConfig, error) {
+func checkProvider(name string, p providerConfig, namespaced bool) (providerConfig, error) {
 	if !providerEntry.MatchString(name) {
 		return p, fmt.Errorf("want a name of lower case letters, digits, _ and -, its types' prefix")
 	}
@@ -290,6 +300,12 @@ func checkProvider(name string, p providerConfig) (providerConfig, error) {
 	}
 	if p.Parallelism < 0 || p.Timeout < 0 {
 		return p, errors.New("parallelism and timeout must be positive")
+	}
+	if p.Vault != nil && !namespaced {
+		return p, errors.New("vault: a provider's own secret needs namespaces.vault, to log in")
+	}
+	if p.Vault != nil && p.Vault.Path == "" {
+		return p, errors.New("vault: path is required")
 	}
 	for i, es := range p.Errors {
 		if _, err := compileErrorRule(es); err != nil {
@@ -469,9 +485,12 @@ func (t *namespacesConfig) check(providers map[string]providerConfig) error {
 	case (v.SecretID == "") == (v.SecretIDFile == ""):
 		return errors.New("vault: secret_id or secret_id_file, one of them")
 	}
-	// namespaces.vault's path names the namespace, and with several
-	// providers the provider.
-	for name := range providers {
+	// The providers on namespaces.vault's path: it names the namespace,
+	// and with several providers the provider.
+	for name, p := range providers {
+		if p.Vault != nil {
+			continue
+		}
 		v := t.Vault
 		switch {
 		case v.Path == "":
@@ -485,11 +504,18 @@ func (t *namespacesConfig) check(providers map[string]providerConfig) error {
 	return nil
 }
 
-// secretPlace is where provider name's secret is: namespaces.vault's,
-// {provider} replaced.
-func (v vaultConfig) secretPlace(name string) (mount, secret string) {
+// secretPlace is where provider name's secret is: its own vault's, over
+// namespaces.vault's, {provider} replaced.
+func (v vaultConfig) secretPlace(name string, p providerConfig) (mount, secret string) {
+	mount, secret = v.Mount, v.Path
+	if p.Vault != nil {
+		secret = p.Vault.Path
+		if p.Vault.Mount != "" {
+			mount = p.Vault.Mount
+		}
+	}
 	r := strings.NewReplacer("{provider}", name)
-	return r.Replace(v.Mount), r.Replace(v.Path)
+	return r.Replace(mount), r.Replace(secret)
 }
 
 // resolved is the Vault configuration with ${VAR} replaced; lookup gives the
