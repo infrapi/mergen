@@ -28,3 +28,8 @@ no request or response body; the caller keeps the id.
 importing the resource from the provider, as `terraform import` does, then check that
 every attribute a `value` rule fixes has the namespace's value: an id from another
 namespace is a 404. There is no list, since nothing is kept to list.
+
+The id is the provider's, as a create returns it. Some providers build a
+composite one holding a `/` (`eu-west/web-1`): send it escaped, `%2F`
+(`/{id}` is one path segment), and the provider gets it unescaped. A raw `/`
+in an id is no route, a 404.
