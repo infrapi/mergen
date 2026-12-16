@@ -9,8 +9,8 @@ weight: 87
 Mergen also serves its API to AI agents over the
 [Model Context Protocol](https://modelcontextprotocol.io), read only unless
 told otherwise, at
-`<root>/-/mcp` (Streamable HTTP): `/apis/telemetry.example.com/v1/-/mcp` for
-a `base_path` of `/apis/telemetry.example.com/v1/namespaces/{namespace}`.
+`<root>/-/mcp` (Streamable HTTP): `/apis/compute.infrapi.io/v1/-/mcp` for
+a `base_path` of `/apis/compute.infrapi.io/v1/namespaces/{namespace}`.
 Nothing is written per resource type: the tools are the contract's
 operations, and the context is generated from the provider's schemas and the
 rules. The `mcp` section is optional: it adds what only you know.

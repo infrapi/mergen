@@ -73,7 +73,7 @@ func testAPI(t *testing.T) *api {
 	rs, errs, err := parseRules(f, "grafana.yaml", types)
 	require.NoError(t, err)
 	return &api{
-		providers: []string{"grafana"}, basePath: "/grafana/v1/namespaces/{namespace}", namespacePattern: defaultNamespacePattern,
+		name: "grafana", providers: []string{"grafana"}, basePath: "/grafana/v1/namespaces/{namespace}", namespacePattern: defaultNamespacePattern,
 		served: f.served, dataServed: f.dataServed, types: types, rules: rs, errors: errs,
 	}
 }

@@ -40,7 +40,7 @@ func TestParseConfig(t *testing.T) {
 	assert.Equal(t, 10, p.Parallelism)
 	assert.Equal(t, 10*time.Minute, p.Timeout)
 	assert.Equal(t, "/grafana/v1/namespaces/{namespace}", f.API.BasePath, "{provider}, the only provider")
-	assert.Equal(t, "grafana", f.apiName())
+	assert.Equal(t, "grafana", f.apiName(), "the provider's name, for a base_path without /apis/<group>/")
 
 	env := map[string]string{"GRAFANA_AUTH": "admin:s3cret", "RETRY_ON": "5xx"}
 	config, err := p.resolved(func(name string) (string, bool) { v, ok := env[name]; return v, ok })
