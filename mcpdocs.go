@@ -23,6 +23,9 @@ func (a *api) typeDoc(t string, writes bool) string {
 	seg := a.segment(t)
 	var w strings.Builder
 	fmt.Fprintf(&w, "# %s\n\n", t)
+	if sv := a.served[t]; sv.typ != t {
+		fmt.Fprintf(&w, "Terraform type `%s`, of the provider %s.\n\n", sv.typ, sv.provider)
+	}
 	if b.Description != "" {
 		w.WriteString(strings.TrimSpace(b.Description) + "\n\n")
 	}
@@ -75,7 +78,10 @@ func (a *api) dataDoc(ds string) string {
 	if b.Description != "" {
 		w.WriteString(strings.TrimSpace(b.Description) + "\n\n")
 	}
-	fmt.Fprintf(&w, "Tool: `read_%s`, read only: it reads what the provider finds, nothing is created.\n\n", a.segment(ds))
+	if sv := a.dataServed[ds]; sv.typ != ds {
+		fmt.Fprintf(&w, "Terraform data source `%s`, of the provider %s.\n\n", sv.typ, sv.provider)
+	}
+	fmt.Fprintf(&w, "Tool: `read_%s`, read only: it reads what the provider finds, nothing is created.\n\n", a.dataSegment(ds))
 	args := arguments(b, rs)
 	if len(args) > 0 {
 		w.WriteString("## Arguments\n\n| Argument | Type | Notes |\n|---|---|---|\n")

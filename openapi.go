@@ -12,31 +12,58 @@ import (
 // object is a JSON Schema or OpenAPI node.
 type object = map[string]any
 
-// api is the resource types one provider exposes, and the rules the service
+// api is the resources and data sources the API exposes, each a type of
+// one of its providers, by its name in the API, and the rules the service
 // lays over their schemas.
 type api struct {
-	provider string
-	basePath string
+	// providers are the providers' names, sorted.
+	providers []string
+	basePath  string
 	// namespacePattern is the namespace parameter's pattern.
 	namespacePattern string
 	// bearer: every operation needs a bearer token (auth).
 	bearer bool
-	// dataSources are the data sources' schemas, dataRules their rules.
+	// served and dataServed are each resource's and data source's type,
+	// provider and path segment, by name.
+	served, dataServed map[string]served
+	// dataSources are the data sources' schemas, dataRules their rules, by
+	// name; types and rules the resources'.
 	dataSources map[string]tofu.Block
 	dataRules   rules
 	types       map[string]tofu.Block
 	rules       rules
-	errors      []errorRule
+	// errors are each provider's error rules, then the top-level ones.
+	errors map[string][]errorRule
 }
 
-// segment is the path segment of a resource type: example_project → project.
-func (a *api) segment(resourceType string) string {
-	return strings.TrimPrefix(resourceType, a.provider+"_")
+// segment is the path segment of resource t: projects, or project for the
+// key example_project.
+func (a *api) segment(t string) string { return a.served[t].segment }
+
+func (a *api) base(t string) string { return a.basePath + "/" + a.segment(t) }
+
+// label is name, with its Terraform type and provider when the name is not
+// the type: vms (vsphere_virtual_machine, by vsphere_dc1).
+func label(name string, sv served) string {
+	if sv.typ == name {
+		return name
+	}
+	return name + " (" + sv.typ + ", by " + sv.provider + ")"
 }
 
-func (a *api) base(resourceType string) string {
-	return a.basePath + "/" + a.segment(resourceType)
+// labels are names' labels, by served.
+func (a *api) labels(names []string, by map[string]served) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = label(n, by[n])
+	}
+	return out
 }
+
+// dataSegment and dataBase are segment and base for data source ds.
+func (a *api) dataSegment(ds string) string { return a.dataServed[ds].segment }
+
+func (a *api) dataBase(ds string) string { return a.basePath + "/" + a.dataSegment(ds) }
 
 // camel turns folder_permission_item into FolderPermissionItem.
 func camel(s string) string {
@@ -92,7 +119,7 @@ func (a *api) document() object {
 			"post": object{
 				"operationId": "create" + name,
 				"tags":        []string{tag},
-				"summary":     "Create a " + t,
+				"summary":     "Create a " + label(t, a.served[t]),
 				"description": b.Description,
 				"parameters":  []any{ref("#/components/parameters/dryRun")},
 				"requestBody": body,
@@ -145,9 +172,9 @@ func (a *api) document() object {
 	doc := object{
 		"openapi": "3.0.3",
 		"info": object{
-			"title":       a.provider + " resources",
+			"title":       strings.Join(a.providers, ", ") + " resources",
 			"version":     "v1",
-			"description": "Generated from the " + a.provider + " provider's resource schemas.",
+			"description": "Generated from the resource schemas of the providers " + strings.Join(a.providers, ", ") + ".",
 		},
 		"paths": paths,
 		"components": object{

@@ -49,12 +49,13 @@ data_sources:
 func testDataAPI(t *testing.T) *api {
 	t.Helper()
 	a := testAPI(t)
-	f, err := parseConfig([]byte("provider:\n  binary_path: terraform-provider-grafana_v4.35.0\n"+testDataRules+"  grafana_folder: {}\n"), "grafana.yaml")
+	f, err := parseConfig([]byte("providers:\n  grafana:\n    binary_path: terraform-provider-grafana_v4.35.0\n"+testDataRules+"  grafana_folder: {}\n"), "grafana.yaml")
 	require.NoError(t, err)
 	a.dataSources = map[string]tofu.Block{"grafana_folders": folders, "grafana_folder": {Attributes: map[string]tofu.Attribute{
 		"title": {Usage: tofu.UsageRequired, Type: cty.String},
 		"uid":   {Usage: tofu.UsageComputed, Type: cty.String},
 	}}}
+	a.dataServed = f.dataServed
 	a.dataRules, err = parseDataRules(f, "grafana.yaml", a.dataSources)
 	require.NoError(t, err)
 	return a
@@ -64,7 +65,7 @@ func newDataEngine(t *testing.T, p provider, rbac accessChecker) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
-	h := newHandlers(testDataAPI(t), newShared(p, 10), time.Minute)
+	h := newHandlers(testDataAPI(t), oneProvider(newShared(p, 10), time.Minute))
 	if rbac != nil {
 		h.access = &access{checker: rbac, api: "grafana.infrapi.io"}
 	}
@@ -168,13 +169,13 @@ func TestParseDataRulesRefuses(t *testing.T) {
 		"computed":            "data_sources:\n  grafana_folders:\n    attributes:\n      filter: {hidden: true}\n      titles: {hidden: true}\n",
 		"unknown":             "data_sources:\n  grafana_folders:\n    attributes:\n      filter: {hidden: true}\n      colour: {hidden: true}\n",
 	} {
-		f, err := parseConfig([]byte("provider:\n  binary_path: terraform-provider-grafana_v4.35.0\n"+src), "grafana.yaml")
+		f, err := parseConfig([]byte("providers:\n  grafana:\n    binary_path: terraform-provider-grafana_v4.35.0\n"+src), "grafana.yaml")
 		require.NoError(t, err, name)
 		_, err = parseDataRules(f, "grafana.yaml", sources)
 		assert.ErrorContains(t, err, "data_sources.grafana_folders.attributes.", name)
 	}
 
-	f, err := parseConfig([]byte("provider:\n  binary_path: terraform-provider-grafana_v4.35.0\ndata_sources:\n  grafana_folders:\n    attributes:\n      filter: {default: '{\"q\": ns}'}\n"), "grafana.yaml")
+	f, err := parseConfig([]byte("providers:\n  grafana:\n    binary_path: terraform-provider-grafana_v4.35.0\ndata_sources:\n  grafana_folders:\n    attributes:\n      filter: {default: '{\"q\": ns}'}\n"), "grafana.yaml")
 	require.NoError(t, err, "data sources alone")
 	_, err = parseDataRules(f, "grafana.yaml", sources)
 	assert.NoError(t, err, "an object argument the service sets")

@@ -38,7 +38,7 @@ func newGuardedEngine(t *testing.T, p provider, rbac accessChecker) *gin.Engine 
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	h := newHandlers(testAPI(t), newShared(p, 10), time.Minute)
+	h := newHandlers(testAPI(t), oneProvider(newShared(p, 10), time.Minute))
 	h.access = &access{checker: rbac, api: "grafana.infrapi.io"}
 	h.routes(engine)
 	return engine
@@ -161,7 +161,7 @@ func TestAuthService(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
 	e.Use(client.Middleware())
-	h := newHandlers(testAPI(t), newShared(newFakeProvider(), 10), time.Minute)
+	h := newHandlers(testAPI(t), oneProvider(newShared(newFakeProvider(), 10), time.Minute))
 	h.access = &access{checker: client, api: "grafana.infrapi.io"}
 	h.routes(e)
 
@@ -198,7 +198,7 @@ func TestAuthThroughTheServer(t *testing.T) {
 		server.WithOpenAPI(server.OpenAPISpec{Name: "grafana v1", Path: "grafana/v1.json", Content: contract}),
 		server.WithAuth(client.Middleware()))
 	require.NoError(t, err)
-	h := newHandlers(a, newShared(newFakeProvider(), 10), time.Minute)
+	h := newHandlers(a, oneProvider(newShared(newFakeProvider(), 10), time.Minute))
 	h.access = &access{checker: client, api: "grafana.infrapi.io"}
 	h.routes(e)
 

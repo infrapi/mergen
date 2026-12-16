@@ -84,7 +84,7 @@ func mustEnv(withSpec bool) *cel.Env {
 // of the types it exposes: every rule names an attribute the caller could
 // otherwise send, and every expression compiles and reads only what it will
 // be given.
-func parseRules(f configFile, filename string, types map[string]tofu.Block) (rules, []errorRule, error) {
+func parseRules(f configFile, filename string, types map[string]tofu.Block) (rules, map[string][]errorRule, error) {
 	out := rules{}
 	for t, tr := range f.Types {
 		b := types[t]
@@ -109,13 +109,25 @@ func parseRules(f configFile, filename string, types map[string]tofu.Block) (rul
 		}
 	}
 
-	errs := make([]errorRule, 0, len(f.Errors))
+	top := make([]errorRule, 0, len(f.Errors))
 	for i, es := range f.Errors {
 		er, err := compileErrorRule(es)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: errors[%d] (%s): %w", filename, i, es.Code, err)
 		}
-		errs = append(errs, er)
+		top = append(top, er)
+	}
+	// each provider's own error rules, then the top-level ones
+	errs := make(map[string][]errorRule, len(f.Providers))
+	for name, p := range f.Providers {
+		for i, es := range p.Errors {
+			er, err := compileErrorRule(es)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s: providers.%s.errors[%d] (%s): %w", filename, name, i, es.Code, err)
+			}
+			errs[name] = append(errs[name], er)
+		}
+		errs[name] = append(errs[name], top...)
 	}
 	return out, errs, nil
 }

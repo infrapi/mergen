@@ -15,13 +15,14 @@ import (
 )
 
 const testConfig = `
-provider:
-  binary_path: providers/registry.terraform.io/grafana/grafana/4.35.0/linux_amd64/terraform-provider-grafana_v4.35.0
-  config:
-    url: http://grafana:3000
-    auth: ${GRAFANA_AUTH}
-    retry_status_codes: ["429", "${RETRY_ON}"]
-    note: costs $$5
+providers:
+  grafana:
+    binary_path: providers/registry.terraform.io/grafana/grafana/4.35.0/linux_amd64/terraform-provider-grafana_v4.35.0
+    config:
+      url: http://grafana:3000
+      auth: ${GRAFANA_AUTH}
+      retry_status_codes: ["429", "${RETRY_ON}"]
+      note: costs $$5
 resources:
   grafana_team: {}
   grafana_folder: {}
@@ -30,14 +31,19 @@ resources:
 func TestParseConfig(t *testing.T) {
 	f, err := parseConfig([]byte(testConfig), "grafana.yaml")
 	require.NoError(t, err)
-	assert.Equal(t, "grafana", f.Provider.Name, "from the binary's name")
-	assert.Equal(t, []string{"grafana_folder", "grafana_team"}, f.typeNames())
-	assert.Equal(t, "${GRAFANA_AUTH}", f.Provider.Config["auth"], "the environment is read only to serve")
-	assert.Equal(t, 10, f.Provider.Parallelism)
-	assert.Equal(t, 10*time.Minute, f.Provider.Timeout)
+	assert.Equal(t, map[string]served{
+		"grafana_folder": {typ: "grafana_folder", provider: "grafana", segment: "folder"},
+		"grafana_team":   {typ: "grafana_team", provider: "grafana", segment: "team"},
+	}, f.served, "a type as the key: by its prefix's provider, at the type without it")
+	p := f.Providers["grafana"]
+	assert.Equal(t, "${GRAFANA_AUTH}", p.Config["auth"], "the environment is read only to serve")
+	assert.Equal(t, 10, p.Parallelism)
+	assert.Equal(t, 10*time.Minute, p.Timeout)
+	assert.Equal(t, "/grafana/v1/namespaces/{namespace}", f.API.BasePath, "{provider}, the only provider")
+	assert.Equal(t, "grafana", f.apiName())
 
 	env := map[string]string{"GRAFANA_AUTH": "admin:s3cret", "RETRY_ON": "5xx"}
-	config, err := f.Provider.resolved(func(name string) (string, bool) { v, ok := env[name]; return v, ok })
+	config, err := p.resolved(func(name string) (string, bool) { v, ok := env[name]; return v, ok })
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{
 		"url":                "http://grafana:3000",
@@ -46,27 +52,27 @@ func TestParseConfig(t *testing.T) {
 		"note":               "costs $5",
 	}, config)
 
-	_, err = f.Provider.resolved(func(string) (string, bool) { return "", false })
+	_, err = p.resolved(func(string) (string, bool) { return "", false })
 	assert.ErrorContains(t, err, "GRAFANA_AUTH")
 }
 
 func TestParseConfigSettings(t *testing.T) {
-	f, err := parseConfig([]byte("provider:\n  binary_path: ./terraform-provider-grafana_v4.35.0\n  name: dashboards\n  parallelism: 2\n  timeout: 90s\nresources:\n  grafana_folder: {}\n"), "grafana.yaml")
+	f, err := parseConfig([]byte("providers:\n  grafana:\n    binary_path: ./terraform-provider-grafana_v4.35.0\n    parallelism: 2\n    timeout: 90s\nresources:\n  grafana_folder: {}\n"), "grafana.yaml")
 	require.NoError(t, err)
-	assert.Equal(t, "dashboards", f.Provider.Name)
-	assert.Equal(t, 2, f.Provider.Parallelism)
-	assert.Equal(t, 90*time.Second, f.Provider.Timeout)
+	assert.Equal(t, 2, f.Providers["grafana"].Parallelism)
+	assert.Equal(t, 90*time.Second, f.Providers["grafana"].Timeout)
 }
 
 func TestParseConfigRejects(t *testing.T) {
 	for name, src := range map[string]string{
-		"empty":                "",
-		"no binary_path":       "resources:\n  grafana_folder: {}\n",
-		"no resources":         "provider:\n  binary_path: ./terraform-provider-grafana\n",
-		"types, now resources": "provider:\n  binary_path: ./terraform-provider-grafana\ntypes:\n  grafana_folder: {}\n",
-		"unknown key":          "provider:\n  binary_path: ./terraform-provider-grafana\n  path: x\nresources:\n  grafana_folder: {}\n",
-		"no parallelism":       "provider:\n  binary_path: ./terraform-provider-grafana\n  parallelism: -1\nresources:\n  grafana_folder: {}\n",
-		"not a duration":       "provider:\n  binary_path: ./terraform-provider-grafana\n  timeout: soon\nresources:\n  grafana_folder: {}\n",
+		"empty":                   "",
+		"no binary_path":          "resources:\n  grafana_folder: {}\n",
+		"no resources":            "providers:\n  grafana:\n    binary_path: ./terraform-provider-grafana\n",
+		"types, now resources":    "providers:\n  grafana:\n    binary_path: ./terraform-provider-grafana\ntypes:\n  grafana_folder: {}\n",
+		"provider, now providers": "provider:\n  binary_path: ./terraform-provider-grafana\nresources:\n  grafana_folder: {}\n",
+		"unknown key":             "providers:\n  grafana:\n    binary_path: ./terraform-provider-grafana\n    path: x\nresources:\n  grafana_folder: {}\n",
+		"no parallelism":          "providers:\n  grafana:\n    binary_path: ./terraform-provider-grafana\n    parallelism: -1\nresources:\n  grafana_folder: {}\n",
+		"not a duration":          "providers:\n  grafana:\n    binary_path: ./terraform-provider-grafana\n    timeout: soon\nresources:\n  grafana_folder: {}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := parseConfig([]byte(src), "grafana.yaml")
@@ -105,14 +111,16 @@ func (f fakeSchemas) DataSourceSchema(dataSource string) (tofu.Block, error) {
 }
 
 func TestLoadSchemasUnknownType(t *testing.T) {
-	_, err := loadSchemas(fakeSchemas{"grafana_folder": folder}, []string{"grafana_foldr"})
-	assert.ErrorContains(t, err, `provider has no resource type "grafana_foldr" (it has 1, e.g. [grafana_folder])`)
+	_, err := loadSchemas(map[string]schemaSource{"grafana": fakeSchemas{"grafana_folder": folder}},
+		map[string]served{"grafana_foldr": {typ: "grafana_foldr", provider: "grafana", segment: "foldr"}})
+	assert.ErrorContains(t, err, `resources.grafana_foldr: provider grafana has no resource type "grafana_foldr" (it has 1, e.g. [grafana_folder])`)
 }
 
 func TestParseConfigNamespaces(t *testing.T) {
 	f, err := parseConfig([]byte(`
-provider:
-  binary_path: ./terraform-provider-grafana
+providers:
+  grafana:
+    binary_path: ./terraform-provider-grafana
 namespaces:
   vault:
     address: ${VAULT_ADDR}
@@ -140,7 +148,7 @@ resources:
 }
 
 func TestParseConfigNamespacesRejects(t *testing.T) {
-	const head = "provider:\n  binary_path: ./terraform-provider-grafana\nresources:\n  grafana_folder: {}\nnamespaces:\n"
+	const head = "providers:\n  grafana:\n    binary_path: ./terraform-provider-grafana\nresources:\n  grafana_folder: {}\nnamespaces:\n"
 	for name, src := range map[string]string{
 		"no vault":      "  idle: 5m\n",
 		"no namespace":  "  vault: {address: http://vault, role_id: r, secret_id: s, mount: kv, path: grafana}\n",
@@ -157,7 +165,7 @@ func TestParseConfigNamespacesRejects(t *testing.T) {
 
 func TestParseConfigBasePath(t *testing.T) {
 	src := func(basePath string) []byte {
-		return fmt.Appendf(nil, "api:\n  base_path: %q\nprovider:\n  binary_path: ./terraform-provider-grafana_v4.35.0\nresources:\n  grafana_folder: {}\n", basePath)
+		return fmt.Appendf(nil, "api:\n  base_path: %q\nproviders:\n  grafana:\n    binary_path: ./terraform-provider-grafana_v4.35.0\nresources:\n  grafana_folder: {}\n", basePath)
 	}
 	for basePath, want := range map[string]string{
 		"":                        "/grafana/v1/namespaces/{namespace}",
@@ -189,7 +197,7 @@ func TestParseConfigBasePath(t *testing.T) {
 
 func TestParseConfigNamespacePattern(t *testing.T) {
 	src := func(pattern string) []byte {
-		return fmt.Appendf(nil, "api:\n  namespace_pattern: %q\nprovider:\n  binary_path: ./terraform-provider-grafana_v4.35.0\nresources:\n  grafana_folder: {}\n", pattern)
+		return fmt.Appendf(nil, "api:\n  namespace_pattern: %q\nproviders:\n  grafana:\n    binary_path: ./terraform-provider-grafana_v4.35.0\nresources:\n  grafana_folder: {}\n", pattern)
 	}
 	for pattern, want := range map[string]string{
 		"":                defaultNamespacePattern,
@@ -213,7 +221,7 @@ func TestParseConfigNamespacePattern(t *testing.T) {
 
 func TestParseConfigAuth(t *testing.T) {
 	src := func(basePath, auth string) []byte {
-		return fmt.Appendf(nil, "api:\n  base_path: %q\nauth:\n%sprovider:\n  binary_path: ./terraform-provider-grafana_v4.35.0\nresources:\n  grafana_folder: {}\n", basePath, auth)
+		return fmt.Appendf(nil, "api:\n  base_path: %q\nauth:\n%sproviders:\n  grafana:\n    binary_path: ./terraform-provider-grafana_v4.35.0\nresources:\n  grafana_folder: {}\n", basePath, auth)
 	}
 	f, err := parseConfig(src("/apis/grafana.infrapi.io/v1/namespaces/{namespace}", "  url: https://auth.example.com\n"), "grafana.yaml")
 	require.NoError(t, err)

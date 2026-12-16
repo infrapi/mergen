@@ -41,7 +41,7 @@ func TestCompositeID(t *testing.T) {
 		server.WithAuth(client.Middleware()))
 	require.NoError(t, err)
 	p := newFakeProvider()
-	h := newHandlers(a, newShared(p, 10), time.Minute)
+	h := newHandlers(a, oneProvider(newShared(p, 10), time.Minute))
 	h.access = &access{checker: client, api: "grafana.infrapi.io"}
 	h.routes(e)
 

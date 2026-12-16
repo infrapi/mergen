@@ -36,13 +36,13 @@ type changeView struct {
 
 // plan answers a dry run of t: prior is the resource now, nil for a create.
 func (h *handlers) plan(c *gin.Context, p provider, t string, prior *tofu.Resource, config map[string]any) {
-	state := tofu.Resource{ResourceType: t}
+	state := tofu.Resource{ResourceType: h.api.served[t].typ}
 	if prior != nil {
 		state = *prior
 	}
 	pl, err := p.Plan(c.Request.Context(), state, config)
 	if err != nil {
-		h.fail(c, err)
+		h.fail(c, h.api.served[t].provider, err)
 		return
 	}
 	b, rs := h.api.types[t], h.api.rules[t]

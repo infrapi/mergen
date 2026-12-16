@@ -41,7 +41,7 @@ type testPool struct {
 
 func newTestPool(t namespacesConfig) *testPool {
 	tp := &testPool{clock: time.Unix(0, 0)}
-	tp.pool = newPool(func(_ context.Context, namespace string) (process, error) {
+	tp.pool = newPool("grafana", func(_ context.Context, namespace string) (process, error) {
 		if namespace == "unknown" {
 			return nil, infraerrors.NotFound("unknown namespace %q", namespace)
 		}
@@ -224,7 +224,7 @@ func TestPoolStatus(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
-	tp.routes(e)
+	providersRoute(e, []*pool{tp.pool}, 2)
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/-/providers", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -236,6 +236,7 @@ func TestPoolStatus(t *testing.T) {
 	assert.Equal(t, 2, body.MaxProviders)
 	require.Len(t, body.Providers, 2)
 	assert.Equal(t, "acme", body.Providers[0].Namespace, "by namespace")
+	assert.Equal(t, "grafana", body.Providers[0].Provider)
 	assert.Equal(t, "running", body.Providers[0].State)
 	assert.Equal(t, 1, body.Providers[0].InFlight)
 	assert.Equal(t, 0, body.Providers[0].Requests, "served once released")

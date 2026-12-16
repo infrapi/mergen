@@ -62,10 +62,10 @@ func (g *grafanaMCP) start(t *testing.T) string {
 
 func bridgeFile(url string) configFile {
 	return configFile{
-		API:      apiConfig{BasePath: "/grafana/v1/namespaces/{namespace}", NamespacePattern: defaultNamespacePattern},
-		Provider: providerConfig{Name: "grafana"},
+		API:       apiConfig{BasePath: "/grafana/v1/namespaces/{namespace}", NamespacePattern: defaultNamespacePattern},
+		Providers: map[string]providerConfig{"grafana": {}},
 		MCP: &mcpConfig{Bridges: []bridgeConfig{{
-			Name: "grafana", URL: url,
+			Name: "grafana", Provider: "grafana", URL: url,
 			Tools: []bridgeRule{
 				{Match: "query_prometheus", Resource: "mcp-prometheus"},
 				{Match: "query_loki.*", Resource: "mcp-loki"},
@@ -87,7 +87,7 @@ func bridgedEngine(t *testing.T, f configFile, rbac accessChecker, configs *name
 	cfg, err := vars.GetAppConfig()
 	require.NoError(t, err)
 
-	bs, err := startBridges(context.Background(), f, configs, func(name string) (string, bool) {
+	bs, err := startBridges(context.Background(), f, map[string]*namespaceConfigs{"grafana": configs}, func(name string) (string, bool) {
 		return map[string]string{"MCP_TOKEN": "server-token"}[name], name == "MCP_TOKEN"
 	})
 	require.NoError(t, err)
@@ -102,7 +102,7 @@ func bridgedEngine(t *testing.T, f configFile, rbac accessChecker, configs *name
 	e, err := server.NewServerGin(cfg, []string{"/grafana/v1"},
 		server.WithOpenAPI(server.OpenAPISpec{Name: "grafana v1", Path: "grafana/v1.json", Content: contract}))
 	require.NoError(t, err)
-	h := newHandlers(a, newShared(newFakeProvider(), 10), time.Minute)
+	h := newHandlers(a, oneProvider(newShared(newFakeProvider(), 10), time.Minute))
 	if rbac != nil {
 		h.access = &access{checker: rbac, api: "grafana.infrapi.io"}
 	}
@@ -234,11 +234,11 @@ func TestNamespaceConfigsCache(t *testing.T) {
 
 func TestBridgeStartFails(t *testing.T) {
 	f := bridgeFile("http://127.0.0.1:1/mcp")
-	_, err := startBridges(context.Background(), f, &namespaceConfigs{}, func(string) (string, bool) { return "x", true })
+	_, err := startBridges(context.Background(), f, map[string]*namespaceConfigs{"grafana": {}}, func(string) (string, bool) { return "x", true })
 	require.ErrorContains(t, err, "mcp.bridges")
-	_, err = startBridges(context.Background(), bridgeFile((&grafanaMCP{}).start(t)), &namespaceConfigs{}, func(string) (string, bool) { return "", false })
+	_, err = startBridges(context.Background(), bridgeFile((&grafanaMCP{}).start(t)), map[string]*namespaceConfigs{"grafana": {}}, func(string) (string, bool) { return "", false })
 	require.ErrorContains(t, err, "MCP_TOKEN")
-	bs, err := startBridges(context.Background(), configFile{}, &namespaceConfigs{}, nil)
+	bs, err := startBridges(context.Background(), configFile{}, nil, nil)
 	require.NoError(t, err)
 	assert.Empty(t, bs.tools())
 	assert.Empty(t, bs.describe(configFile{}))
@@ -248,7 +248,7 @@ func TestParseConfigBridges(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "grafana.yaml")
 	write := func(bridges string) {
-		require.NoError(t, os.WriteFile(path, []byte("provider:\n  binary_path: ./terraform-provider-grafana_v4.35.0\n"+
+		require.NoError(t, os.WriteFile(path, []byte("providers:\n  grafana:\n    binary_path: ./terraform-provider-grafana_v4.35.0\n"+
 			"resources:\n  grafana_folder: {}\nmcp:\n  bridges:\n"+bridges), 0o600))
 	}
 	write("    - name: grafana\n      url: http://127.0.0.1:8000/mcp\n      tools:\n        - {match: query_prometheus, resource: mcp-prometheus}\n" +
@@ -257,17 +257,19 @@ func TestParseConfigBridges(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "mcp-prometheus", f.MCP.Bridges[0].Tools[0].Resource)
 	assert.Equal(t, time.Minute, f.MCP.Bridges[0].Timeout)
+	assert.Equal(t, "grafana", f.MCP.Bridges[0].Provider, "the only provider")
 
 	for name, src := range map[string]string{
-		"no url":          "    - name: grafana\n      tools: [{match: x, resource: mcp-y}]\n",
-		"no tools":        "    - name: grafana\n      url: http://x\n",
-		"bad name":        "    - name: Grafana MCP\n      url: http://x\n      tools: [{match: x, resource: mcp-y}]\n",
-		"twice":           "    - {name: g, url: http://x, tools: [{match: x, resource: mcp-y}]}\n    - {name: g, url: http://x, tools: [{match: x, resource: mcp-y}]}\n",
-		"no mcp- prefix":  "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: prometheus}]\n",
-		"empty key":       "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: mcp-y}]\n      call_headers: {X-A: \"\"}\n",
-		"negative":        "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: mcp-y}]\n      timeout: -1s\n",
-		"unknown field":   "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: mcp-y}]\n      write: true\n",
-		"unknown in rule": "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: mcp-y, verb: get}]\n",
+		"no url":           "    - name: grafana\n      tools: [{match: x, resource: mcp-y}]\n",
+		"no tools":         "    - name: grafana\n      url: http://x\n",
+		"bad name":         "    - name: Grafana MCP\n      url: http://x\n      tools: [{match: x, resource: mcp-y}]\n",
+		"twice":            "    - {name: g, url: http://x, tools: [{match: x, resource: mcp-y}]}\n    - {name: g, url: http://x, tools: [{match: x, resource: mcp-y}]}\n",
+		"no mcp- prefix":   "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: prometheus}]\n",
+		"empty key":        "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: mcp-y}]\n      call_headers: {X-A: \"\"}\n",
+		"negative":         "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: mcp-y}]\n      timeout: -1s\n",
+		"unknown field":    "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: mcp-y}]\n      write: true\n",
+		"unknown in rule":  "    - name: grafana\n      url: http://x\n      tools: [{match: x, resource: mcp-y, verb: get}]\n",
+		"no such provider": "    - name: grafana\n      provider: loki\n      url: http://x\n      tools: [{match: x, resource: mcp-y}]\n",
 	} {
 		write(src)
 		_, err := readConfig(path)
@@ -288,6 +290,7 @@ func TestProviderOnly(t *testing.T) {
 		"auth is the provider's too; typo no bridge reads, the provider refuses it")
 
 	f := bridgeFile("http://x")
-	assert.Equal(t, map[string]bool{"url": true, "auth": true}, f.bridgeKeys())
-	assert.Empty(t, configFile{}.bridgeKeys())
+	assert.Equal(t, map[string]bool{"url": true, "auth": true}, f.bridgeKeys("grafana"))
+	assert.Empty(t, f.bridgeKeys("other"), "another provider's bridges' keys only")
+	assert.Empty(t, configFile{}.bridgeKeys("grafana"))
 }

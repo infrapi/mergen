@@ -96,14 +96,14 @@ func (h *handlers) read(ds string) gin.HandlerFunc {
 			server.AbortError(c, err)
 			return
 		}
-		p, release, ok := h.acquire(c)
+		p, release, ok := h.acquire(c, h.api.dataServed[ds].provider)
 		if !ok {
 			return
 		}
 		defer release()
-		attrs, err := p.ReadDataSource(c.Request.Context(), ds, config)
+		attrs, err := p.ReadDataSource(c.Request.Context(), h.api.dataServed[ds].typ, config)
 		if err != nil {
-			h.fail(c, err)
+			h.fail(c, h.api.dataServed[ds].provider, err)
 			return
 		}
 		c.JSON(http.StatusOK, visible(b, rs, attrs))
@@ -183,7 +183,7 @@ func (a *api) dataSourcePaths(paths, schemas object) {
 	sort.Strings(names)
 	for _, ds := range names {
 		b, rs := a.dataSources[ds], a.dataRules[ds]
-		name := camel(a.segment(ds)) + "Data"
+		name := camel(a.dataSegment(ds)) + "Data"
 		schemas[name] = stateSchema(b, rs)
 		params := []any{}
 		for _, arg := range arguments(b, rs) {
@@ -207,9 +207,9 @@ func (a *api) dataSourcePaths(paths, schemas object) {
 			params = append(params, p)
 		}
 		op := object{
-			"operationId": "read" + camel(a.segment(ds)),
-			"tags":        []string{a.segment(ds)},
-			"summary":     "Read the data source " + ds,
+			"operationId": "read" + camel(a.dataSegment(ds)),
+			"tags":        []string{a.dataSegment(ds)},
+			"summary":     "Read the data source " + label(ds, a.dataServed[ds]),
 			"description": b.Description,
 			"parameters":  params,
 			"responses": object{
@@ -217,7 +217,7 @@ func (a *api) dataSourcePaths(paths, schemas object) {
 				"default": ref("#/components/responses/Problem"),
 			},
 		}
-		path := a.base(ds)
+		path := a.dataBase(ds)
 		item, ok := paths[path].(object)
 		if !ok {
 			item = object{"parameters": []any{ref("#/components/parameters/namespace")}}

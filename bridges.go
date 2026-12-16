@@ -21,12 +21,13 @@ import (
 
 // bridgeConfig is another MCP server whose tools the API serves as its own
 // (mcp.bridges): each one a route of the contract, authorized as a resource
-// of the API, and an MCP tool, called with the namespace's own provider
-// configuration.
+// of the API, and an MCP tool, called with the namespace's own configuration
+// of one of the API's providers.
 //
 //	mcp:
 //	  bridges:
 //	    - name: grafana
+//	      provider: grafana                 # whose configuration call_headers read: the only one unless set
 //	      url: http://127.0.0.1:8000/mcp
 //	      tools:                            # first match wins; others are not bridged
 //	        - {match: "query_prometheus.*|list_prometheus_.*", resource: mcp-prometheus}
@@ -38,7 +39,10 @@ import (
 //	        X-Grafana-Org-Id: grafana_org_id  # only bridges read it: not passed to the provider
 type bridgeConfig struct {
 	Name string `yaml:"name"`
-	URL  string `yaml:"url"`
+	// Provider is the providers entry whose namespace's configuration
+	// call_headers read: the only one unless set.
+	Provider string `yaml:"provider"`
+	URL      string `yaml:"url"`
 	// ProtocolVersion is the MCP protocol version of the session with it:
 	// bridge.DefaultProtocolVersion unless set.
 	ProtocolVersion string       `yaml:"protocol_version"`
@@ -48,7 +52,7 @@ type bridgeConfig struct {
 	// Headers are sent on every request, their values with ${VAR} replaced.
 	Headers map[string]string `yaml:"headers"`
 	// CallHeaders are sent with each call: header name -> a key of the
-	// namespace's provider configuration (provider.config with the
+	// namespace's configuration of Provider (its config with the
 	// namespace's secret over it).
 	CallHeaders map[string]string `yaml:"call_headers"`
 	// Timeout bounds one call: bridge.DefaultTimeout unless set.
@@ -60,15 +64,27 @@ type bridgeRule struct {
 	Resource string `yaml:"resource"`
 }
 
-// checkBridges refuses what would not serve: a bridge without a name, an
-// url or a rule, a name twice, a resource not named mcp-<family>. A
-// resource the contract has already is refused at start, by the bridge.
+// checkBridges sets each bridge's provider, the only one unless set, and
+// refuses what would not serve: a bridge without a name, an url or a rule,
+// a name twice, a resource not named mcp-<family>, no provider among
+// several or one not in providers. A resource the contract has already is
+// refused at start, by the bridge.
 func (f configFile) checkBridges() error {
 	if f.MCP == nil {
 		return nil
 	}
 	names := map[string]bool{}
-	for i, b := range f.MCP.Bridges {
+	for i := range f.MCP.Bridges {
+		b := &f.MCP.Bridges[i]
+		if b.Provider == "" && len(f.Providers) == 1 {
+			b.Provider = f.providerNames()[0]
+		}
+		if _, ok := f.Providers[b.Provider]; !ok {
+			if b.Provider == "" {
+				return fmt.Errorf("bridges: %s: provider is required, with several providers: the one whose configuration call_headers read", b.Name)
+			}
+			return fmt.Errorf("bridges: %s: provider %q: no such provider in providers", b.Name, b.Provider)
+		}
 		switch {
 		case !mcpName.MatchString(b.Name):
 			return fmt.Errorf("bridges[%d]: name %q: want lower case letters, digits, - and _", i, b.Name)
@@ -96,14 +112,17 @@ func (f configFile) checkBridges() error {
 	return nil
 }
 
-// bridgeKeys are the keys of the namespace's configuration a bridge sends
-// (call_headers).
-func (f configFile) bridgeKeys() map[string]bool {
+// bridgeKeys are the keys of provider's namespace configuration a bridge
+// sends (call_headers).
+func (f configFile) bridgeKeys(provider string) map[string]bool {
 	keys := map[string]bool{}
 	if f.MCP == nil {
 		return keys
 	}
 	for _, b := range f.MCP.Bridges {
+		if b.Provider != provider {
+			continue
+		}
 		for _, key := range b.CallHeaders {
 			keys[key] = true
 		}
@@ -133,9 +152,9 @@ func providerOnly(config map[string]any, schema tofu.Block, bridgeKeys map[strin
 // for the bridges is kept: a rotated credential applies within it.
 const bridgeCredentialTTL = time.Minute
 
-// namespaceConfigs gives a namespace's provider configuration, as its
-// provider process is configured with: provider.config, and with namespaces
-// the namespace's secret over it, kept bridgeCredentialTTL.
+// namespaceConfigs gives a namespace's configuration of a provider, as its
+// process is configured with: its config, and with namespaces the
+// namespace's secret over it, kept bridgeCredentialTTL.
 type namespaceConfigs struct {
 	base   map[string]any
 	secret func(ctx context.Context, namespace string) (map[string]any, error)
@@ -187,7 +206,7 @@ type bridges struct {
 }
 
 // startBridges connects to each bridged server and lists its tools.
-func startBridges(ctx context.Context, f configFile, configs *namespaceConfigs, lookup func(string) (string, bool)) (*bridges, error) {
+func startBridges(ctx context.Context, f configFile, configs map[string]*namespaceConfigs, lookup func(string) (string, bool)) (*bridges, error) {
 	out := &bridges{base: f.API.BasePath}
 	if f.MCP == nil {
 		return out, nil
@@ -207,7 +226,7 @@ func startBridges(ctx context.Context, f configFile, configs *namespaceConfigs, 
 		}
 		b, err := bridge.New(ctx, bridge.Config{
 			Name: bc.Name, URL: bc.URL, ProtocolVersion: bc.ProtocolVersion, Rules: rules, Writes: bc.Writes,
-			Headers: headers, CallHeaders: callHeaders(bc, configs), Timeout: bc.Timeout,
+			Headers: headers, CallHeaders: callHeaders(bc, configs[bc.Provider]), Timeout: bc.Timeout,
 			NamespacePattern: f.API.NamespacePattern,
 		})
 		if err != nil {
@@ -218,8 +237,8 @@ func startBridges(ctx context.Context, f configFile, configs *namespaceConfigs, 
 	return out, nil
 }
 
-// callHeaders are a call's headers, from the namespace's provider
-// configuration.
+// callHeaders are a call's headers, from the namespace's configuration of
+// the bridge's provider.
 func callHeaders(bc bridgeConfig, configs *namespaceConfigs) func(*http.Request, string) (http.Header, error) {
 	if len(bc.CallHeaders) == 0 {
 		return nil
@@ -233,8 +252,8 @@ func callHeaders(bc bridgeConfig, configs *namespaceConfigs) func(*http.Request,
 		for name, key := range bc.CallHeaders {
 			v, ok := config[key]
 			if !ok || v == nil || v == "" {
-				return nil, infraerrors.UpstreamAuth("namespace %q: its provider configuration has no %s, which the bridge %s sends as %s", namespace, key, bc.Name, name).
-					WithSolution("set %s in the namespace's secret, or in provider.config", key)
+				return nil, infraerrors.UpstreamAuth("namespace %q: its configuration of %s has no %s, which the bridge %s sends as %s", namespace, bc.Provider, key, bc.Name, name).
+					WithSolution("set %s in the namespace's secret, or in providers.%s.config", key, bc.Provider)
 			}
 			h.Set(name, fmt.Sprint(v))
 		}
@@ -288,7 +307,7 @@ func (bs *bridges) describe(f configFile) string {
 	var lines []string
 	for i, b := range bs.list {
 		lines = append(lines, fmt.Sprintf("Tools of %s (%s): each takes the namespace whose %s it reaches.",
-			f.MCP.Bridges[i].Name, strings.Join(b.Resources(), ", "), f.Provider.Name))
+			f.MCP.Bridges[i].Name, strings.Join(b.Resources(), ", "), f.MCP.Bridges[i].Provider))
 	}
 	sort.Strings(lines)
 	return strings.Join(lines, "\n") + "\n"
