@@ -160,10 +160,14 @@ func mcpOptions(f configFile, a *api, bs *bridges) (mcp.Options, error) {
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "These tools manage the resources of the Terraform provider %q, by namespace: every path has a namespace, and a resource is only reachable in the namespace it was created in.\n", f.Provider.Name)
-	fmt.Fprintf(&b, "Resource types: %s.\n", strings.Join(types, ", "))
+	of := fmt.Sprintf("the Terraform provider %q", a.providers[0])
+	if len(a.providers) > 1 {
+		of = "the Terraform providers " + strings.Join(a.providers, ", ")
+	}
+	fmt.Fprintf(&b, "These tools manage the resources of %s, by namespace: every path has a namespace, and a resource is only reachable in the namespace it was created in.\n", of)
+	fmt.Fprintf(&b, "Resources: %s.\n", strings.Join(a.labels(types, a.served), ", "))
 	if len(sources) > 0 {
-		fmt.Fprintf(&b, "Data sources, read only: %s.\n", strings.Join(sources, ", "))
+		fmt.Fprintf(&b, "Data sources, read only: %s.\n", strings.Join(a.labels(sources, a.dataServed), ", "))
 	}
 	b.WriteString("Nothing lists the resources of a type: keep the id a create returns; get_ tools read one by its id.\n")
 	b.WriteString("plan_ tools are dry runs: they say what a create or an update would change, from the resource as it is now, and apply nothing. Planning an update with the spec a resource was created with shows what changed outside of the API (its drift).\n")
@@ -191,7 +195,7 @@ func mcpOptions(f configFile, a *api, bs *bridges) (mcp.Options, error) {
 	}
 
 	opts := mcp.Options{
-		Name:         "mergen-" + f.Provider.Name,
+		Name:         "mergen-" + f.apiName(),
 		Version:      version(),
 		Instructions: b.String(),
 		Writes:       m.Writes,

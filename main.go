@@ -1,11 +1,11 @@
-// Command Mergen exposes resource types of an OpenTofu-protocol
-// provider as an HTTP API, without writing code per resource: it reads each
-// type's schema from the provider, generates the OpenAPI contract from it,
-// and serves create/read/update/delete through pkg/tofu. One configuration
-// file per provider says which, and how (see configFile).
+// Command Mergen exposes resource types of OpenTofu-protocol providers as
+// an HTTP API, without writing code per resource: it reads each type's
+// schema from its provider, generates the OpenAPI contract from them, and
+// serves create/read/update/delete through pkg/tofu. One configuration file
+// per API says which, and how (see configFile).
 //
-//	mergen serve -config <provider>.yaml
-//	mergen gen   -config <provider>.yaml [-o <provider>-v1.json]
+//	mergen serve -config <api>.yaml
+//	mergen gen   -config <api>.yaml [-o <api>-v1.json]
 //	mergen version
 //
 // The service keeps no state: the caller keeps the id a create returns.
@@ -37,22 +37,22 @@ import (
 	"github.com/infrapi/kut/pkg/tofu"
 )
 
-const usage = `mergen serves resource types of a Terraform provider as a REST API,
+const usage = `mergen serves resource types of Terraform providers as a REST API,
 with the OpenAPI contract generated from their schemas.
 
 Usage:
-  mergen serve -config <provider>.yaml
-  mergen gen   -config <provider>.yaml [-o <file>]
+  mergen serve -config <api>.yaml
+  mergen gen   -config <api>.yaml [-o <file>]
   mergen version
 
 Commands:
-  serve    serve the API of the configuration's provider
-  gen      check the configuration against the provider's schemas, and write
+  serve    serve the API of the configuration's providers
+  gen      check the configuration against the providers' schemas, and write
            the contract the service would serve
   version  print the version
 
-The configuration names the provider, by source and version or by
-binary_path, the resource types to expose and the rules over them (see the
+The configuration names the providers, each by source and version or by
+binary_path, the resources to expose and the rules over them (see the
 README). A provider named by source is installed from the network mirror of
 Terraform's CLI configuration, TF_CLI_CONFIG_FILE. serve reads its settings
 from the environment, INFRAPI_*.
@@ -105,17 +105,17 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 
 	fs := flag.NewFlagSet("mergen "+cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	path := fs.String("config", "", "the provider's configuration `file` (required)")
+	path := fs.String("config", "", "the API's configuration `file` (required)")
 	out := new(string)
 	if cmd == "gen" {
 		out = fs.String("o", "-", "where to write the contract: a `file`, or - for stdout")
 	}
-	header := "Usage: mergen serve -config <provider>.yaml\n\n" +
-		"Serves the API of the configuration's provider; settings from INFRAPI_*.\n\n"
+	header := "Usage: mergen serve -config <api>.yaml\n\n" +
+		"Serves the API of the configuration's providers; settings from INFRAPI_*.\n\n"
 	if cmd == "gen" {
-		header = "Usage: mergen gen -config <provider>.yaml [-o <file>]\n\n" +
-			"Checks the configuration as serve does at start, against the provider's\n" +
-			"schemas, without its credentials, and writes the OpenAPI contract.\n\n"
+		header = "Usage: mergen gen -config <api>.yaml [-o <file>]\n\n" +
+			"Checks the configuration as serve does at start, against the providers'\n" +
+			"schemas, without their credentials, and writes the OpenAPI contract.\n\n"
 	}
 	// The flag package calls Usage without a way to fail: a failed write is
 	// returned once Parse is done.
@@ -150,10 +150,15 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if f.Provider.Source != "" {
-		if f.Provider.BinaryPath, err = installProvider(ctx, f.Provider); err != nil {
-			return err
+	for _, name := range f.providerNames() {
+		p := f.Providers[name]
+		if p.Source == "" {
+			continue
 		}
+		if p.BinaryPath, err = installProvider(ctx, p); err != nil {
+			return fmt.Errorf("providers.%s: %w", name, err)
+		}
+		f.Providers[name] = p
 	}
 
 	a, contract, err := generate(ctx, f, *path)
@@ -180,30 +185,37 @@ func version() string {
 	return info.Main.Version
 }
 
-// generate reads the schemas from a provider started for that alone, with
-// no configuration nor credentials, and generates the contract.
+// generate reads the schemas from the providers, each started for that
+// alone, with no configuration nor credentials, and generates the contract.
 func generate(ctx context.Context, f configFile, filename string) (a *api, contract []byte, err error) {
-	p, err := tofu.Start(ctx, f.Provider.Name, f.Provider.BinaryPath)
-	if err != nil {
-		return nil, nil, err
+	sources := map[string]schemaSource{}
+	for _, name := range f.providerNames() {
+		p, err := tofu.Start(ctx, name, f.Providers[name].BinaryPath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("providers.%s: %w", name, err)
+		}
+		defer func() { err = errors.Join(err, p.Close()) }()
+		sources[name] = p
 	}
-	defer func() { err = errors.Join(err, p.Close()) }()
-	return build(f, filename, p)
+	return build(f, filename, sources)
 }
 
-// build reads the schemas from the provider and generates the contract,
+// build reads the schemas from the providers and generates the contract,
 // which kin-openapi (through the server) will load and validate.
-func build(f configFile, filename string, p schemaSource) (*api, []byte, error) {
-	schemas, err := loadSchemas(p, f.typeNames())
+func build(f configFile, filename string, sources map[string]schemaSource) (*api, []byte, error) {
+	schemas, err := loadSchemas(sources, f.served)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("%s: %w", filename, err)
 	}
-	a := &api{provider: f.Provider.Name, basePath: f.API.BasePath, namespacePattern: f.API.NamespacePattern, types: schemas, bearer: f.Auth != nil}
+	a := &api{
+		providers: f.providerNames(), basePath: f.API.BasePath, namespacePattern: f.API.NamespacePattern,
+		served: f.served, dataServed: f.dataServed, types: schemas, bearer: f.Auth != nil,
+	}
 	if a.rules, a.errors, err = parseRules(f, filename, schemas); err != nil {
 		return nil, nil, err
 	}
-	if a.dataSources, err = loadDataSchemas(p, f.dataSourceNames()); err != nil {
-		return nil, nil, err
+	if a.dataSources, err = loadDataSchemas(sources, f.dataServed); err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", filename, err)
 	}
 	if a.dataRules, err = parseDataRules(f, filename, a.dataSources); err != nil {
 		return nil, nil, err
@@ -230,15 +242,15 @@ func serve(ctx context.Context, f configFile, a *api, contract []byte) (err erro
 	}
 	logger.SetDefault(log)
 
-	ps, configs, closeProviders, err := startProviders(ctx, f)
+	sp, err := startProviders(ctx, f)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, closeProviders()) }()
+	defer func() { err = errors.Join(err, sp.close()) }()
 
 	// The bridged MCP servers' tools are routes of the API: in the
 	// contract it serves and enforces, and Kayra reads.
-	bs, err := startBridges(ctx, f, configs, os.LookupEnv)
+	bs, err := startBridges(ctx, f, sp.configs, os.LookupEnv)
 	if err != nil {
 		return err
 	}
@@ -248,10 +260,9 @@ func serve(ctx context.Context, f configFile, a *api, contract []byte) (err erro
 	}
 
 	opts := []server.Option{server.WithOpenAPI(server.OpenAPISpec{
-		Name: f.Provider.Name + " v1", Path: f.Provider.Name + "/v1.json", Content: contract,
+		Name: f.apiName() + " v1", Path: f.apiName() + "/v1.json", Content: contract,
 	})}
-	pl, isPool := ps.(*pool)
-	if isPool {
+	if len(sp.pools) > 0 {
 		opts = append(opts, server.WithOperations(providersOperation))
 	}
 	var rbac *access
@@ -275,14 +286,14 @@ func serve(ctx context.Context, f configFile, a *api, contract []byte) (err erro
 	if err != nil {
 		return err
 	}
-	h := newHandlers(a, ps, f.Provider.Timeout)
+	h := newHandlers(a, sp.sets)
 	h.access = rbac
 	h.routes(engine)
 	if err := bs.routes(engine, h); err != nil {
 		return err
 	}
-	if isPool {
-		pl.routes(engine.Group(root))
+	if len(sp.pools) > 0 {
+		providersRoute(engine.Group(root), sp.pools, f.Namespaces.MaxProviders)
 	}
 	var mh *mcp.Handler
 	if f.MCP.enabled() {
@@ -333,7 +344,7 @@ func serve(ctx context.Context, f configFile, a *api, contract []byte) (err erro
 	return nil
 }
 
-// configure configures p with config, the keys only bridges read left out.
+// configure configures p with config, the keys only its bridges read left out.
 func configure(ctx context.Context, p *tofu.Provider, config map[string]any, bridgeKeys map[string]bool) error {
 	schema, err := p.ConfigSchema()
 	if err != nil {
@@ -342,50 +353,97 @@ func configure(ctx context.Context, p *tofu.Provider, config map[string]any, bri
 	return p.Configure(ctx, "", providerOnly(config, schema, bridgeKeys))
 }
 
-// startProviders starts the provider that serves every namespace, or, with
-// namespaces configured, the pool that starts one per namespace on demand.
-func startProviders(ctx context.Context, f configFile) (providers, *namespaceConfigs, func() error, error) {
-	base, err := f.Provider.resolved(os.LookupEnv)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	configs := &namespaceConfigs{base: base, ttl: bridgeCredentialTTL, now: time.Now}
-	if f.Namespaces == nil {
-		p, err := tofu.Start(ctx, f.Provider.Name, f.Provider.BinaryPath)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if err := configure(ctx, p, base, f.bridgeKeys()); err != nil {
-			return nil, nil, nil, errors.Join(err, p.Close())
-		}
-		return newShared(p, f.Provider.Parallelism), configs, p.Close, nil
-	}
+// startedProviders are the API's providers once started: each one's
+// processes and timeout for the handlers, its configuration for the bridges,
+// and its pool, with namespaces.
+type startedProviders struct {
+	sets    map[string]providerSet
+	configs map[string]*namespaceConfigs
+	pools   []*pool
+	closers []func() error
+}
 
-	vc, err := f.Namespaces.Vault.resolved(os.LookupEnv)
-	if err != nil {
-		return nil, nil, nil, err
+func (sp *startedProviders) close() error {
+	var errs []error
+	for _, c := range sp.closers {
+		errs = append(errs, c())
 	}
-	v, err := newNamespaceSecrets(ctx, vc, 0)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	configs.secret = v.namespaceConfig
-	pl := newPool(func(ctx context.Context, namespace string) (process, error) {
-		secret, err := v.namespaceConfig(ctx, namespace)
+	return errors.Join(errs...)
+}
+
+// startProviders starts each provider: one process that serves every
+// namespace, or, with namespaces configured, a pool that starts one per
+// namespace on demand, its secret read from Vault, which one AppRole logs
+// in to for all.
+func startProviders(ctx context.Context, f configFile) (sp *startedProviders, err error) {
+	sp = &startedProviders{sets: map[string]providerSet{}, configs: map[string]*namespaceConfigs{}}
+	defer func() {
 		if err != nil {
+			err = errors.Join(err, sp.close())
+		}
+	}()
+	var vc vaultConfig
+	var v *namespaceSecrets
+	if f.Namespaces != nil {
+		if vc, err = f.Namespaces.Vault.resolved(os.LookupEnv); err != nil {
 			return nil, err
 		}
-		p, err := tofu.Start(ctx, f.Provider.Name, f.Provider.BinaryPath)
-		if err != nil {
+		if v, err = newNamespaceSecrets(ctx, vc, 0); err != nil {
 			return nil, err
 		}
-		config := maps.Clone(base)
-		maps.Copy(config, secret)
-		if err := configure(ctx, p, config, f.bridgeKeys()); err != nil {
-			return nil, errors.Join(err, p.Close())
+	}
+	for _, name := range f.providerNames() {
+		pc := f.Providers[name]
+		base, err := pc.resolved(os.LookupEnv)
+		if err != nil {
+			return nil, fmt.Errorf("providers.%s.%w", name, err)
 		}
-		return p, nil
-	}, *f.Namespaces, f.Provider.Parallelism)
-	go pl.sweepEvery(ctx, min(f.Namespaces.Idle, f.Namespaces.MaxAge)/4)
-	return pl, configs, pl.Close, nil
+		configs := &namespaceConfigs{base: base, ttl: bridgeCredentialTTL, now: time.Now}
+		sp.configs[name] = configs
+		bridgeKeys := f.bridgeKeys(name)
+		if f.Namespaces == nil {
+			p, err := tofu.Start(ctx, name, pc.BinaryPath)
+			if err != nil {
+				return nil, fmt.Errorf("providers.%s: %w", name, err)
+			}
+			sp.closers = append(sp.closers, p.Close)
+			if err := configure(ctx, p, base, bridgeKeys); err != nil {
+				return nil, fmt.Errorf("providers.%s: %w", name, err)
+			}
+			sp.sets[name] = providerSet{providers: newShared(p, pc.Parallelism), timeout: pc.Timeout}
+			continue
+		}
+
+		mount, path := vc.secretPlace(name, pc)
+		if pc.Vault != nil {
+			x, err := expand(path, os.LookupEnv)
+			if err != nil {
+				return nil, fmt.Errorf("providers.%s.vault.path: %w", name, err)
+			}
+			path, _ = x.(string) // expand turns a string into a string
+		}
+		secrets := v.at(mount, path)
+		configs.secret = secrets.namespaceConfig
+		pl := newPool(name, func(ctx context.Context, namespace string) (process, error) {
+			secret, err := secrets.namespaceConfig(ctx, namespace)
+			if err != nil {
+				return nil, err
+			}
+			p, err := tofu.Start(ctx, name, pc.BinaryPath)
+			if err != nil {
+				return nil, err
+			}
+			config := maps.Clone(base)
+			maps.Copy(config, secret)
+			if err := configure(ctx, p, config, bridgeKeys); err != nil {
+				return nil, errors.Join(err, p.Close())
+			}
+			return p, nil
+		}, *f.Namespaces, pc.Parallelism)
+		go pl.sweepEvery(ctx, min(f.Namespaces.Idle, f.Namespaces.MaxAge)/4)
+		sp.closers = append(sp.closers, pl.Close)
+		sp.pools = append(sp.pools, pl)
+		sp.sets[name] = providerSet{providers: pl, timeout: pc.Timeout}
+	}
+	return sp, nil
 }

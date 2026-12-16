@@ -28,20 +28,27 @@ type provider interface {
 	Plan(ctx context.Context, state tofu.Resource, config map[string]any) (tofu.ResourcePlan, error)
 }
 
-// handlers serve every resource type of one provider, and keep nothing: the
-// caller keeps the id Create returns, and every other call rebuilds the
-// resource's state from it by importing it from the provider.
+// handlers serve every resource and data source of the API, each with its
+// provider, and keep nothing: the caller keeps the id Create returns, and
+// every other call rebuilds the resource's state from it by importing it
+// from the provider.
 type handlers struct {
-	api       *api
-	providers providers
-	// timeout bounds a change, which outlives its request.
-	timeout time.Duration
+	api *api
+	// providers are the API's providers, by name.
+	providers map[string]providerSet
 	// access, when set, checks every request against the RBAC.
 	access *access
 }
 
-func newHandlers(a *api, ps providers, timeout time.Duration) *handlers {
-	return &handlers{api: a, providers: ps, timeout: timeout}
+// providerSet is a provider of the API: its processes, and how long a change
+// it makes may take, which outlives its request.
+type providerSet struct {
+	providers
+	timeout time.Duration
+}
+
+func newHandlers(a *api, ps map[string]providerSet) *handlers {
+	return &handlers{api: a, providers: ps}
 }
 
 func (h *handlers) routes(r gin.IRouter) {
@@ -49,7 +56,7 @@ func (h *handlers) routes(r gin.IRouter) {
 		base := strings.NewReplacer("{namespace}", ":namespace").Replace(h.api.base(t))
 		var guard []gin.HandlerFunc
 		if h.access != nil {
-			guard = []gin.HandlerFunc{h.authorize(t)}
+			guard = []gin.HandlerFunc{h.authorize(h.api.segment(t))}
 		}
 		r.POST(base, append(guard, h.create(t))...)
 		r.GET(base+"/:id", append(guard, h.get(t))...)
@@ -57,10 +64,10 @@ func (h *handlers) routes(r gin.IRouter) {
 		r.DELETE(base+"/:id", append(guard, h.delete(t))...)
 	}
 	for ds := range h.api.dataSources {
-		base := strings.NewReplacer("{namespace}", ":namespace").Replace(h.api.base(ds))
+		base := strings.NewReplacer("{namespace}", ":namespace").Replace(h.api.dataBase(ds))
 		var guard []gin.HandlerFunc
 		if h.access != nil {
-			guard = []gin.HandlerFunc{h.authorize(ds)}
+			guard = []gin.HandlerFunc{h.authorize(h.api.dataSegment(ds))}
 		}
 		r.GET(base, append(guard, h.read(ds))...)
 	}
@@ -77,7 +84,7 @@ func (h *handlers) create(t string) gin.HandlerFunc {
 			server.AbortError(c, err)
 			return
 		}
-		p, release, ok := h.acquire(c)
+		p, release, ok := h.acquire(c, h.api.served[t].provider)
 		if !ok {
 			return
 		}
@@ -86,11 +93,11 @@ func (h *handlers) create(t string) gin.HandlerFunc {
 			h.plan(c, p, t, nil, config)
 			return
 		}
-		ctx, cancel := h.change(c)
+		ctx, cancel := h.change(c, h.api.served[t].provider)
 		defer cancel()
-		res, err := p.Create(ctx, t, config)
+		res, err := p.Create(ctx, h.api.served[t].typ, config)
 		if err != nil {
-			h.fail(c, err)
+			h.fail(c, h.api.served[t].provider, err)
 			return
 		}
 		if err := h.kept(ctx, p, t, c.Param("namespace"), res); err != nil {
@@ -108,7 +115,7 @@ func (h *handlers) create(t string) gin.HandlerFunc {
 
 func (h *handlers) get(t string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		p, release, ok := h.acquire(c)
+		p, release, ok := h.acquire(c, h.api.served[t].provider)
 		if !ok {
 			return
 		}
@@ -127,7 +134,7 @@ func (h *handlers) update(t string) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		p, release, ok := h.acquire(c)
+		p, release, ok := h.acquire(c, h.api.served[t].provider)
 		if !ok {
 			return
 		}
@@ -145,11 +152,11 @@ func (h *handlers) update(t string) gin.HandlerFunc {
 			h.plan(c, p, t, &prior, config)
 			return
 		}
-		ctx, cancel := h.change(c)
+		ctx, cancel := h.change(c, h.api.served[t].provider)
 		defer cancel()
 		res, err := p.Update(ctx, prior, config)
 		if err != nil {
-			h.fail(c, err)
+			h.fail(c, h.api.served[t].provider, err)
 			return
 		}
 		c.JSON(http.StatusOK, h.view(t, res))
@@ -158,7 +165,7 @@ func (h *handlers) update(t string) gin.HandlerFunc {
 
 func (h *handlers) delete(t string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		p, release, ok := h.acquire(c)
+		p, release, ok := h.acquire(c, h.api.served[t].provider)
 		if !ok {
 			return
 		}
@@ -167,21 +174,21 @@ func (h *handlers) delete(t string) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		ctx, cancel := h.change(c)
+		ctx, cancel := h.change(c, h.api.served[t].provider)
 		defer cancel()
 		if err := p.Delete(ctx, prior); err != nil {
-			h.fail(c, err)
+			h.fail(c, h.api.served[t].provider, err)
 			return
 		}
 		c.Status(http.StatusNoContent)
 	}
 }
 
-// acquire takes a slot at the provider of the path's namespace, waiting while
-// all are taken. It answers and returns false when it cannot, such as when
-// the caller leaves first: nothing was done.
-func (h *handlers) acquire(c *gin.Context) (p provider, release func(), ok bool) {
-	p, release, err := h.providers.acquire(c.Request.Context(), c.Param("namespace"))
+// acquire takes a slot at the process of provider for the path's namespace,
+// waiting while all are taken. It answers and returns false when it cannot,
+// such as when the caller leaves first: nothing was done.
+func (h *handlers) acquire(c *gin.Context, provider string) (p provider, release func(), ok bool) {
+	p, release, err := h.providers[provider].acquire(c.Request.Context(), c.Param("namespace"))
 	if err != nil {
 		server.AbortError(c, err)
 		return nil, nil, false
@@ -192,8 +199,8 @@ func (h *handlers) acquire(c *gin.Context) (p provider, release func(), ok bool)
 // change is the context of a change to the provider. It is not cancelled
 // when the caller leaves: a change cut short may or may not have been made,
 // and no one would know which.
-func (h *handlers) change(c *gin.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(c.Request.Context()), h.timeout)
+func (h *handlers) change(c *gin.Context, provider string) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(c.Request.Context()), h.providers[provider].timeout)
 }
 
 // current rebuilds the state of the resource the path names from its id
@@ -202,9 +209,9 @@ func (h *handlers) change(c *gin.Context) (context.Context, context.CancelFunc) 
 // and could name another namespace's resource.
 func (h *handlers) current(c *gin.Context, p provider, t string) (tofu.Resource, bool) {
 	id := c.Param("id")
-	res, err := p.Import(c.Request.Context(), t, id)
+	res, err := p.Import(c.Request.Context(), h.api.served[t].typ, id)
 	if err != nil {
-		h.fail(c, err)
+		h.fail(c, h.api.served[t].provider, err)
 		return tofu.Resource{}, false
 	}
 	owns, err := h.owns(t, c.Param("namespace"), res.Attributes)
@@ -267,8 +274,9 @@ func (h *handlers) owns(t, namespace string, state map[string]any) (bool, error)
 // configuration the provider refuses is a 422, a change that needs replacing
 // the resource a 409, an unknown id a 404. The rest is a 502, which the
 // first error rule matching the provider's text turns into the HTTP error it
-// stands for; one no rule matches stays a 502 upstream_error.
-func (h *handlers) fail(c *gin.Context, err error) {
+// stands for, provider's rules first, then the top-level ones; one no rule
+// matches stays a 502 upstream_error.
+func (h *handlers) fail(c *gin.Context, provider string, err error) {
 	var e *infraerrors.Error
 	if !infraerrors.As(err, &e) || e.Code != http.StatusBadGateway || (e.Slug != "" && e.Slug != upstreamError) {
 		server.AbortError(c, err)
@@ -280,7 +288,7 @@ func (h *handlers) fail(c *gin.Context, err error) {
 	if e.Err != nil {
 		text += " " + e.Err.Error()
 	}
-	for _, r := range h.api.errors {
+	for _, r := range h.api.errors[provider] {
 		if r.Match.MatchString(text) {
 			mapped := &infraerrors.Error{
 				Code: r.Status, Slug: r.Slug, Title: r.Title, Message: e.Message,

@@ -74,7 +74,7 @@ func TestDryRunIgnoreDrift(t *testing.T) {
 	a := testAPI(t)
 	rs := a.rules["grafana_folder"]
 	rs["title"] = rule{IgnoreDrift: true}
-	newHandlers(a, newShared(p, 10), time.Minute).routes(e)
+	newHandlers(a, oneProvider(newShared(p, 10), time.Minute)).routes(e)
 
 	code, body := do(t, e, http.MethodPost, folderPath, `{"title":"Ops"}`)
 	require.Equal(t, http.StatusCreated, code)

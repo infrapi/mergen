@@ -52,14 +52,15 @@ In production, Mergen installs it itself from a network mirror, by
 resource types to expose:
 
 ```yaml
-provider:
-  binary_path: providers/terraform-provider-grafana_v4.35.0
-  config:                       # the provider's own settings, as in a .tf file
-    url: ${GRAFANA_URL}         # ${VAR}: read from the environment
-    auth: ${GRAFANA_AUTH}
+providers:
+  grafana:                        # its types' prefix: grafana_folder is its
+    binary_path: providers/terraform-provider-grafana_v4.35.0
+    config:                       # the provider's own settings, as in a .tf file
+      url: ${GRAFANA_URL}         # ${VAR}: read from the environment
+      auth: ${GRAFANA_AUTH}
 
 resources:
-  grafana_folder: {}            # served as .../folder: the type without its provider prefix
+  grafana_folder: {}              # served as .../folder: the type without its prefix
 ```
 
 That is the whole API: its fields, types and required attributes come from

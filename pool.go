@@ -59,6 +59,8 @@ type process interface {
 // are read again; when max are running, the least recently used idle one
 // stops to make room.
 type pool struct {
+	// name is the provider's, the providers entry's.
+	name        string
 	start       func(ctx context.Context, namespace string) (process, error)
 	parallelism int
 	max         int
@@ -87,9 +89,9 @@ type instance struct {
 	reason        string // why it was retired: a stopReason
 }
 
-func newPool(start func(context.Context, string) (process, error), t namespacesConfig, parallelism int) *pool {
+func newPool(name string, start func(context.Context, string) (process, error), t namespacesConfig, parallelism int) *pool {
 	return &pool{
-		start: start, parallelism: parallelism, max: t.MaxProviders, idle: t.Idle, maxAge: t.MaxAge,
+		name: name, start: start, parallelism: parallelism, max: t.MaxProviders, idle: t.Idle, maxAge: t.MaxAge,
 		now: time.Now, namespaces: map[string]*instance{},
 	}
 }
@@ -163,12 +165,12 @@ func (pl *pool) launch(in *instance) {
 		}
 		in.retired = true
 		pl.mu.Unlock()
-		providerStarts.WithLabelValues("failed").Inc()
-		logger.L().Warn("provider of a namespace failed to start", logger.String("namespace", in.namespace), logger.Err(in.err))
+		providerStarts.WithLabelValues(pl.name, "failed").Inc()
+		logger.L().Warn("provider of a namespace failed to start", logger.String("provider", pl.name), logger.String("namespace", in.namespace), logger.Err(in.err))
 	} else {
-		providerStarts.WithLabelValues("ok").Inc()
-		providersRunning.Inc()
-		logger.L().Info("provider of a namespace started", logger.String("namespace", in.namespace))
+		providerStarts.WithLabelValues(pl.name, "ok").Inc()
+		providersRunning.WithLabelValues(pl.name).Inc()
+		logger.L().Info("provider of a namespace started", logger.String("provider", pl.name), logger.String("namespace", in.namespace))
 	}
 	close(in.ready)
 }
@@ -224,7 +226,7 @@ func (w *watched) check(err error) error {
 	}
 	w.pl.mu.Lock()
 	if w.pl.namespaces[w.in.namespace] == w.in {
-		logger.L().Warn("provider of a namespace does not answer: replaced on the next request", logger.String("namespace", w.in.namespace), logger.Err(err))
+		logger.L().Warn("provider of a namespace does not answer: replaced on the next request", logger.String("provider", w.pl.name), logger.String("namespace", w.in.namespace), logger.Err(err))
 		w.pl.retire(w.in, nil, stopGone) // the call holds it: its release stops it
 	}
 	w.pl.mu.Unlock()
@@ -303,7 +305,7 @@ func (pl *pool) Close() error {
 		<-in.ready
 		if in.p != nil {
 			errs = append(errs, in.p.Close())
-			stopped(in)
+			pl.stopped(in)
 		}
 	}
 	return errors.Join(errs...)
@@ -337,16 +339,16 @@ func (pl *pool) close(stop []*instance) {
 			continue
 		}
 		err := in.p.Close()
-		stopped(in)
+		pl.stopped(in)
 		if err != nil {
 			if in.reason == stopGone { // as when the process died: nothing left to stop
-				logger.L().Info("provider of a namespace was already stopped", logger.String("namespace", in.namespace), logger.Err(err))
+				logger.L().Info("provider of a namespace was already stopped", logger.String("provider", pl.name), logger.String("namespace", in.namespace), logger.Err(err))
 				continue
 			}
-			logger.L().Error("provider of a namespace failed to stop", logger.String("namespace", in.namespace), logger.Err(err))
+			logger.L().Error("provider of a namespace failed to stop", logger.String("provider", pl.name), logger.String("namespace", in.namespace), logger.Err(err))
 			continue
 		}
-		logger.L().Info("provider of a namespace stopped", logger.String("namespace", in.namespace))
+		logger.L().Info("provider of a namespace stopped", logger.String("provider", pl.name), logger.String("namespace", in.namespace))
 	}
 }
 
@@ -360,9 +362,9 @@ const (
 )
 
 // stopped counts the instance's process as stopped.
-func stopped(in *instance) {
-	providersRunning.Dec()
-	providerStops.WithLabelValues(in.reason).Inc()
+func (pl *pool) stopped(in *instance) {
+	providersRunning.WithLabelValues(pl.name).Dec()
+	providerStops.WithLabelValues(pl.name, in.reason).Inc()
 }
 
 func started(in *instance) bool {
@@ -377,6 +379,7 @@ func started(in *instance) bool {
 // providerStatus is a namespace's provider process, as GET <root>/-/providers lists
 // it.
 type providerStatus struct {
+	Provider  string    `json:"provider"`
 	Namespace string    `json:"namespace"`
 	State     string    `json:"state"` // starting, running
 	Started   time.Time `json:"started"`
@@ -386,8 +389,8 @@ type providerStatus struct {
 	Errors    int       `json:"errors"`    // of those, the ones the provider failed
 }
 
-// status lists the processes that serve their namespace's requests, by namespace;
-// those stopping once their last call ends are not.
+// status lists the processes that serve their namespace's requests, by
+// namespace; those stopping once their last call ends are not.
 func (pl *pool) status() []providerStatus {
 	pl.mu.Lock()
 	defer pl.mu.Unlock()
@@ -397,7 +400,7 @@ func (pl *pool) status() []providerStatus {
 		if started(in) {
 			state = "running"
 		}
-		list = append(list, providerStatus{Namespace: in.namespace, State: state, Started: in.started, LastUsed: in.used,
+		list = append(list, providerStatus{Provider: pl.name, Namespace: in.namespace, State: state, Started: in.started, LastUsed: in.used,
 			InFlight: in.inFlight, Requests: in.requests, Errors: in.errors,
 		})
 	}
@@ -410,14 +413,15 @@ func (pl *pool) status() []providerStatus {
 var providersOperation = server.Operation{
 	Method: http.MethodGet, Path: "/-/providers", Summary: "The namespaces' provider processes",
 	Responses: map[string]server.Response{
-		"200": {Description: "The processes serving their namespace's requests, by namespace", ContentType: "application/json",
+		"200": {Description: "The processes serving their namespace's requests, by provider and namespace", ContentType: "application/json",
 			Schema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"max_providers": map[string]any{"type": "integer", "description": "processes running at most"},
+					"max_providers": map[string]any{"type": "integer", "description": "processes of a provider running at most"},
 					"providers": map[string]any{"type": "array", "items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
+							"provider":  map[string]any{"type": "string"},
 							"namespace": map[string]any{"type": "string"},
 							"state":     map[string]any{"type": "string", "enum": []string{"starting", "running"}},
 							"started":   map[string]any{"type": "string", "format": "date-time"},
@@ -432,10 +436,21 @@ var providersOperation = server.Operation{
 	},
 }
 
-// routes adds GET <root>/-/providers, the namespaces' processes, beside the
-// server's own <root>/-/ endpoints: r is the root's group.
-func (pl *pool) routes(r gin.IRouter) {
+// providersRoute adds GET <root>/-/providers, every pool's processes, by
+// provider then namespace, beside the server's own <root>/-/ endpoints: r is
+// the root's group.
+func providersRoute(r gin.IRouter, pools []*pool, max int) {
 	r.GET("/-/providers", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"max_providers": pl.max, "providers": pl.status()})
+		list := []providerStatus{}
+		for _, pl := range pools {
+			list = append(list, pl.status()...)
+		}
+		slices.SortFunc(list, func(a, b providerStatus) int {
+			if c := strings.Compare(a.Provider, b.Provider); c != 0 {
+				return c
+			}
+			return strings.Compare(a.Namespace, b.Namespace)
+		})
+		c.JSON(http.StatusOK, gin.H{"max_providers": max, "providers": list})
 	})
 }

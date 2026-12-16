@@ -39,6 +39,12 @@ func newNamespaceSecrets(ctx context.Context, cfg vaultConfig, retries int) (*na
 	return &namespaceSecrets{client: client, mount: cfg.Mount, path: cfg.Path}, nil
 }
 
+// at is s for a secret at mount and path, {namespace} still in them: a
+// provider's, its client shared.
+func (s *namespaceSecrets) at(mount, path string) *namespaceSecrets {
+	return &namespaceSecrets{client: s.client, mount: mount, path: path}
+}
+
 // namespaceConfig is the secret of the namespace, laid over the provider's
 // configuration block. A namespace without one is unknown: a 404.
 func (s *namespaceSecrets) namespaceConfig(ctx context.Context, namespace string) (map[string]any, error) {

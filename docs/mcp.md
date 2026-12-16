@@ -92,12 +92,14 @@ namespace's own provider configuration, the one the provider process of the
 namespace is configured with.
 
 ```yaml
-provider:
-  config:
-    url: ${GRAFANA_URL}             # and, per namespace, its secret: auth
+providers:
+  grafana:
+    config:
+      url: ${GRAFANA_URL}           # and, per namespace, its secret: auth
 mcp:
   bridges:
     - name: grafana
+      # provider: grafana           # whose configuration call_headers read: the only one unless set
       url: http://127.0.0.1:8000/mcp
       tools:                        # first match wins; a tool no rule selects is not bridged
         - {match: "query_prometheus.*|list_prometheus_.*", resource: mcp-prometheus}
@@ -132,8 +134,9 @@ without them: they come from the bridged server, listed at start.
 An agent sees each bridged tool as a tool of this server, with its own
 arguments and a `namespace`.
 
-`call_headers` reads the namespace's configuration: `provider.config` with
-the namespace's secret over it. A key a bridge reads that the provider's
+`call_headers` reads the namespace's configuration of the bridge's
+`provider` (required with several providers): its `config` with the
+namespace's secret over it. A key a bridge reads that the provider's
 configuration block does not have stays in the secret for the bridges only,
 and is not passed to the provider: `grafana_org_id`, for mcp-grafana's
 `X-Grafana-Org-Id`, which the Grafana provider refuses beside a service

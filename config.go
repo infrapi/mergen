@@ -18,21 +18,23 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// A configuration file is everything one provider needs: which binary to
-// run and how to configure it, the resource types to expose, the rules laid
-// over their schemas, and which HTTP error a provider's failure stands for.
-// Nothing else differs from one provider to the next.
+// A configuration file is everything an API needs: its providers, which
+// binary each runs and how to configure it, the resources to expose, each a
+// type of one of them, the rules laid over their schemas, and which HTTP
+// error a provider's failure stands for.
 //
 //	api:
-//	  base_path: /{provider}/v1/namespaces/{namespace}   # as by default
+//	  base_path: /{provider}/v1/namespaces/{namespace}   # as by default, with one provider
 //	  namespace_pattern: '^[a-z0-9][a-z0-9_-]{0,62}$'    # as by default
-//	provider:
-//	  binary_path: providers/.../terraform-provider-example_v1.2.0
-//	  config:
-//	    url: https://example.com
-//	    token: ${EXAMPLE_TOKEN}               # from the environment
+//	providers:
+//	  example:                                # its types' prefix: example_project is its
+//	    binary_path: providers/.../terraform-provider-example_v1.2.0
+//	    config:
+//	      url: https://example.com
+//	      token: ${EXAMPLE_TOKEN}             # from the environment
 //	resources:
-//	  example_project:
+//	  projects:                               # the resource's name in the API
+//	    type: example_project
 //	    attributes:
 //	      owner:
 //	        value: ns                         # set by the service, not the caller
@@ -40,7 +42,7 @@ import (
 //	      slug:
 //	        default: spec.name.replace(" ", "-")
 //	        pattern: '^[a-zA-Z0-9_-]{1,40}$'
-//	  example_group: {}                       # exposed as the provider has it
+//	  example_group: {}                       # a type as the key: /group
 //	errors:
 //	  - code: already_exists
 //	    match: '\(status 409\)'
@@ -50,14 +52,27 @@ import (
 // extensions; they see the request body as spec and the namespace of the path
 // as ns, CEL reserving the word namespace.
 type configFile struct {
-	API         apiConfig            `yaml:"api"`
-	Provider    providerConfig       `yaml:"provider"`
-	Namespaces  *namespacesConfig    `yaml:"namespaces"`
-	Auth        *authConfig          `yaml:"auth"`
-	Types       map[string]typeRules `yaml:"resources"`
-	DataSources map[string]typeRules `yaml:"data_sources"`
-	Errors      []errorRuleSpec      `yaml:"errors"`
-	MCP         *mcpConfig           `yaml:"mcp"`
+	API apiConfig `yaml:"api"`
+	// Providers are the API's providers, by name: a resource's provider is
+	// its provider:, or the one named as its type's prefix.
+	Providers   map[string]providerConfig `yaml:"providers"`
+	Namespaces  *namespacesConfig         `yaml:"namespaces"`
+	Auth        *authConfig               `yaml:"auth"`
+	Types       map[string]typeRules      `yaml:"resources"`
+	DataSources map[string]typeRules      `yaml:"data_sources"`
+	Errors      []errorRuleSpec           `yaml:"errors"`
+	MCP         *mcpConfig                `yaml:"mcp"`
+
+	// served are the resources and the data sources, by name, as
+	// parseConfig resolved them: type, provider, path segment.
+	served, dataServed map[string]served
+}
+
+// served is a resource or a data source of the API: its Terraform type, the
+// provider entry that serves it, and its path segment, the resource the RBAC
+// grants.
+type served struct {
+	typ, provider, segment string
 }
 
 const (
@@ -69,9 +84,10 @@ const (
 )
 
 type apiConfig struct {
-	// BasePath is what the API's paths start with, before the resource type:
-	// /{provider}/v1/namespaces/{namespace} unless set. {provider} is the
-	// provider's name; {namespace}, a whole segment, is required: it picks
+	// BasePath is what the API's paths start with, before the resource:
+	// /{provider}/v1/namespaces/{namespace} unless set, with one provider.
+	// {provider} is the provider's name, with one provider only; {namespace},
+	// a whole segment, is required: it picks
 	// the provider's credentials. What comes before {namespace}, without a
 	// final /namespaces, is the API's root (Root): /{provider}/v1, the
 	// operational endpoints going under <root>/-/.
@@ -90,10 +106,6 @@ type providerConfig struct {
 	// from its plugin_cache_dir, or its network_mirror into it.
 	Source  string `yaml:"source"`
 	Version string `yaml:"version"`
-	// Name is {provider} in the API's paths, and the prefix stripped from
-	// resource type names; terraform-provider-example_v1.2.0 is example
-	// unless set.
-	Name string `yaml:"name"`
 	// Parallelism is how many requests the provider gets at once; the others
 	// wait. 10 unless set, as Terraform's -parallelism.
 	Parallelism int `yaml:"parallelism"`
@@ -103,18 +115,31 @@ type providerConfig struct {
 	// Config is the provider's configuration block. ${VAR} in its strings is
 	// the environment variable VAR, which must be set; $$ is a $.
 	Config map[string]any `yaml:"config"`
+	// Errors are this provider's error rules, tried before the top-level
+	// ones.
+	Errors []errorRuleSpec `yaml:"errors"`
+	// Vault is where this provider's secret is, over namespaces.vault's:
+	// a path without {namespace} is one secret every namespace shares.
+	Vault *providerVault `yaml:"vault"`
 }
 
-// namespacesConfig gives each namespace a provider process of its own, configured
-// with the namespace's secret in Vault laid over provider.config. Without it,
-// one provider serves every namespace.
+// providerVault is a provider's own place in Vault, under namespaces.vault.
+type providerVault struct {
+	Mount string `yaml:"mount"`
+	Path  string `yaml:"path"`
+}
+
+// namespacesConfig gives each namespace a process of each provider, configured
+// with the namespace's secret in Vault for that provider laid over its
+// config. Without it, one process of each provider serves every namespace.
 type namespacesConfig struct {
 	// Idle stops a namespace's process unused for that long: 10m unless set.
 	Idle time.Duration `yaml:"idle"`
 	// MaxAge stops a process that old once no request holds it, so that
 	// rotated credentials are read again: 1h unless set.
 	MaxAge time.Duration `yaml:"max_age"`
-	// MaxProviders bounds the processes running at once: 20 unless set.
+	// MaxProviders bounds the processes of a provider running at once: 20
+	// unless set.
 	MaxProviders int         `yaml:"max_providers"`
 	Vault        vaultConfig `yaml:"vault"`
 }
@@ -133,16 +158,23 @@ type vaultConfig struct {
 	// SecretID, or SecretIDFile, a file holding it, read at each login.
 	SecretID     string `yaml:"secret_id"`
 	SecretIDFile string `yaml:"secret_id_file"`
-	// Mount is where the KV v2 engine is mounted, {namespace} replaced, for
-	// an engine per namespace: secret unless set.
+	// Mount is where the KV v2 engine is mounted, {namespace} and {provider}
+	// replaced, for an engine per namespace: secret unless set.
 	Mount string `yaml:"mount"`
-	// Path is the namespace's secret under Mount, {namespace} replaced. Mount
-	// or Path must have it: a secret all namespaces share would give them
-	// the same credentials.
+	// Path is the namespace's secret under Mount, {namespace} and {provider}
+	// (the provider's name) replaced. Mount or Path must have {namespace}: a
+	// secret all namespaces share would give them the same credentials, which
+	// only a provider's own vault.path may. With several providers, they must
+	// have {provider} too.
 	Path string `yaml:"path"`
 }
 
 type typeRules struct {
+	// Type is the Terraform type: the key itself unless set.
+	Type string `yaml:"type"`
+	// Provider is the providers entry that serves it: the one named as
+	// its type's prefix unless set.
+	Provider   string                   `yaml:"provider"`
 	Attributes map[string]attributeRule `yaml:"attributes"`
 }
 
@@ -179,45 +211,39 @@ func parseConfig(src []byte, filename string) (configFile, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	dec.KnownFields(true)
 	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
-		if strings.Contains(err.Error(), "field types not found") {
+		switch {
+		case strings.Contains(err.Error(), "field types not found"):
 			return configFile{}, fmt.Errorf("%s: types: renamed resources: %w", filename, err)
+		case strings.Contains(err.Error(), "field provider not found"):
+			return configFile{}, fmt.Errorf("%s: provider: now providers, the providers by name, each its types' prefix (grafana: for grafana_folder): %w", filename, err)
 		}
 		return configFile{}, fmt.Errorf("%s: %w", filename, err)
 	}
-	switch p := f.Provider; {
-	case p.BinaryPath == "" && p.Source == "":
-		return configFile{}, fmt.Errorf("%s: provider.binary_path, or provider.source and provider.version, is required", filename)
-	case p.BinaryPath != "" && (p.Source != "" || p.Version != ""):
-		return configFile{}, fmt.Errorf("%s: provider.binary_path, or provider.source and provider.version, not both", filename)
-	case p.Source != "":
-		src, err := parseSource(p.Source)
+	if len(f.Providers) == 0 {
+		return configFile{}, fmt.Errorf("%s: providers: name at least one provider, by its types' prefix", filename)
+	}
+	for _, name := range f.providerNames() {
+		p, err := checkProvider(name, f.Providers[name], f.Namespaces != nil)
 		if err != nil {
-			return configFile{}, fmt.Errorf("%s: provider.%w", filename, err)
+			return configFile{}, fmt.Errorf("%s: providers.%s: %w", filename, name, err)
 		}
-		if !providerVersion.MatchString(p.Version) {
-			return configFile{}, fmt.Errorf("%s: provider.version %q: want an exact version, such as 1.2.0", filename, p.Version)
-		}
-		if f.Provider.Name == "" {
-			f.Provider.Name = src.Type
-		}
+		f.Providers[name] = p
 	}
-	if f.Provider.Name == "" {
-		f.Provider.Name = providerName(f.Provider.BinaryPath)
-	}
-	if f.Provider.Parallelism == 0 {
-		f.Provider.Parallelism = 10
-	}
-	if f.Provider.Timeout == 0 {
-		f.Provider.Timeout = 10 * time.Minute
-	}
-	if f.Provider.Parallelism < 0 || f.Provider.Timeout < 0 {
-		return configFile{}, fmt.Errorf("%s: provider.parallelism and provider.timeout must be positive", filename)
-	}
-	if err := f.API.check(f.Provider.Name); err != nil {
+	if err := f.API.check(f.providerNames()); err != nil {
 		return configFile{}, fmt.Errorf("%s: api.base_path: %w", filename, err)
 	}
 	if err := f.API.checkNamespacePattern(); err != nil {
 		return configFile{}, fmt.Errorf("%s: api.namespace_pattern: %w", filename, err)
+	}
+	if len(f.Types) == 0 && len(f.DataSources) == 0 {
+		return configFile{}, fmt.Errorf("%s: resources, data_sources: name at least one resource or data source to expose", filename)
+	}
+	var err error
+	if f.served, err = f.resolve("resources", f.Types); err != nil {
+		return configFile{}, fmt.Errorf("%s: %w", filename, err)
+	}
+	if f.dataServed, err = f.resolve("data_sources", f.DataSources); err != nil {
+		return configFile{}, fmt.Errorf("%s: %w", filename, err)
 	}
 	if f.Auth != nil {
 		if err := f.Auth.check(f.API.BasePath); err != nil {
@@ -233,14 +259,132 @@ func parseConfig(src []byte, filename string) (configFile, error) {
 		}
 	}
 	if f.Namespaces != nil {
-		if err := f.Namespaces.check(); err != nil {
+		if err := f.Namespaces.check(f.Providers); err != nil {
 			return configFile{}, fmt.Errorf("%s: namespaces: %w", filename, err)
 		}
 	}
-	if len(f.Types) == 0 && len(f.DataSources) == 0 {
-		return configFile{}, fmt.Errorf("%s: resources, data_sources: name at least one resource type or data source to expose", filename)
-	}
 	return f, nil
+}
+
+// providerEntry is a providers entry's name: lower case letters, digits, _
+// and -, as a type's prefix is; it goes in Vault paths and in metrics.
+var providerEntry = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// resourceName is a resource's or a data source's name in the API, a path
+// segment: lower case letters, digits, _ and -.
+var resourceName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// checkProvider sets a provider's defaults and refuses what would not start.
+func checkProvider(name string, p providerConfig, namespaced bool) (providerConfig, error) {
+	if !providerEntry.MatchString(name) {
+		return p, fmt.Errorf("want a name of lower case letters, digits, _ and -, its types' prefix")
+	}
+	switch {
+	case p.BinaryPath == "" && p.Source == "":
+		return p, errors.New("binary_path, or source and version, is required")
+	case p.BinaryPath != "" && (p.Source != "" || p.Version != ""):
+		return p, errors.New("binary_path, or source and version, not both")
+	case p.Source != "":
+		if _, err := parseSource(p.Source); err != nil {
+			return p, err
+		}
+		if !providerVersion.MatchString(p.Version) {
+			return p, fmt.Errorf("version %q: want an exact version, such as 1.2.0", p.Version)
+		}
+	}
+	if p.Parallelism == 0 {
+		p.Parallelism = 10
+	}
+	if p.Timeout == 0 {
+		p.Timeout = 10 * time.Minute
+	}
+	if p.Parallelism < 0 || p.Timeout < 0 {
+		return p, errors.New("parallelism and timeout must be positive")
+	}
+	if p.Vault != nil && !namespaced {
+		return p, errors.New("vault: a provider's own secret needs namespaces.vault, to log in")
+	}
+	if p.Vault != nil && p.Vault.Path == "" {
+		return p, errors.New("vault: path is required")
+	}
+	for i, es := range p.Errors {
+		if _, err := compileErrorRule(es); err != nil {
+			return p, fmt.Errorf("errors[%d] (%s): %w", i, es.Code, err)
+		}
+	}
+	return p, nil
+}
+
+// resolve resolves the resources or the data sources, of section: each one's
+// type, provider and path segment, refusing a name twice.
+func (f configFile) resolve(section string, entries map[string]typeRules) (map[string]served, error) {
+	out := make(map[string]served, len(entries))
+	segments := map[string]string{}
+	names := make([]string, 0, len(entries))
+	for name := range entries {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		r := entries[name]
+		s := served{typ: r.Type, provider: r.Provider, segment: name}
+		if s.typ == "" {
+			// the key is a type: its segment is the type without its prefix
+			s.typ = name
+			prefix, rest, ok := strings.Cut(name, "_")
+			if !ok || rest == "" {
+				return nil, fmt.Errorf("%s.%s: no type: give it one, or name it as a type, prefix_name", section, name)
+			}
+			s.segment = rest
+			if s.provider == "" {
+				s.provider = prefix
+			}
+		} else if !resourceName.MatchString(name) {
+			return nil, fmt.Errorf("%s.%s: want a name of lower case letters, digits, _ and -: it is a path segment", section, name)
+		}
+		if s.provider == "" {
+			s.provider, _, _ = strings.Cut(s.typ, "_")
+		}
+		if _, ok := f.Providers[s.provider]; !ok {
+			if r.Provider != "" {
+				return nil, fmt.Errorf("%s.%s: provider %q: no such provider in providers", section, name, s.provider)
+			}
+			return nil, fmt.Errorf("%s.%s: no provider %q, its type's prefix, in providers: name it so, or give it a provider", section, name, s.provider)
+		}
+		if other, ok := segments[s.segment]; ok {
+			return nil, fmt.Errorf("%s: %s and %s are both served at /%s: name one otherwise, with a type", section, other, name, s.segment)
+		}
+		segments[s.segment] = name
+		out[name] = s
+	}
+	return out, nil
+}
+
+// providerNames are the providers' names, sorted.
+func (f configFile) providerNames() []string {
+	names := make([]string, 0, len(f.Providers))
+	for name := range f.Providers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// apiName names the API's contract: its only provider's name, else its
+// group's first label (compute for /apis/compute.infrapi.io/...), else
+// its providers' names.
+func (f configFile) apiName() string {
+	names := f.providerNames()
+	if len(names) == 1 {
+		return names[0]
+	}
+	if group, ok := strings.CutPrefix(f.API.BasePath, "/apis/"); ok {
+		group, _, _ = strings.Cut(group, "/")
+		if label, _, _ := strings.Cut(group, "."); label != "" {
+			return label
+		}
+	}
+	return strings.Join(names, "-")
 }
 
 // resolved is the provider's configuration block, with ${VAR} replaced;
@@ -248,7 +392,7 @@ func parseConfig(src []byte, filename string) (configFile, error) {
 func (p providerConfig) resolved(lookup func(string) (string, bool)) (map[string]any, error) {
 	config, err := expand(p.Config, lookup)
 	if err != nil {
-		return nil, fmt.Errorf("provider.config: %w", err)
+		return nil, fmt.Errorf("config: %w", err)
 	}
 	m, _ := config.(map[string]any) // expand turns a map into a map
 	return m, nil
@@ -276,13 +420,23 @@ func (a apiConfig) Root() string {
 	return strings.TrimSuffix(before, "/namespaces")
 }
 
-// check sets the base path, {provider} replaced, and refuses what would not
-// route: it reaches gin and the contract as it is.
-func (a *apiConfig) check(provider string) error {
+// check sets the base path, {provider} replaced by the only provider's
+// name, and refuses what would not route: it reaches gin and the contract
+// as it is.
+func (a *apiConfig) check(providers []string) error {
 	if a.BasePath == "" {
+		if len(providers) != 1 {
+			return errors.New("required with several providers: /apis/<group>/v1/namespaces/{namespace}")
+		}
 		a.BasePath = defaultBasePath
 	}
-	p := strings.ReplaceAll(a.BasePath, "{provider}", provider)
+	p := a.BasePath
+	if strings.Contains(p, "{provider}") {
+		if len(providers) != 1 {
+			return fmt.Errorf("%q: {provider} names the only provider: not with several", a.BasePath)
+		}
+		p = strings.ReplaceAll(p, "{provider}", providers[0])
+	}
 	switch {
 	case !strings.HasPrefix(p, "/") || path.Clean(p) != p || p == "/":
 		return fmt.Errorf("%q must start with / and be clean, without a final /", a.BasePath)
@@ -307,7 +461,7 @@ func (a *apiConfig) check(provider string) error {
 	return nil
 }
 
-func (t *namespacesConfig) check() error {
+func (t *namespacesConfig) check(providers map[string]providerConfig) error {
 	if t.Idle == 0 {
 		t.Idle = 10 * time.Minute
 	}
@@ -326,14 +480,42 @@ func (t *namespacesConfig) check() error {
 	switch v := t.Vault; {
 	case t.Idle < 0 || t.MaxAge < 0 || t.MaxProviders < 0:
 		return errors.New("idle, max_age and max_providers must be positive")
-	case v.Address == "" || v.RoleID == "" || v.Path == "":
-		return errors.New("vault: address, role_id and path are required")
-	case !strings.Contains(v.Mount, "{namespace}") && !strings.Contains(v.Path, "{namespace}"):
-		return errors.New("vault: mount or path must name the namespace, as {namespace}")
+	case v.Address == "" || v.RoleID == "":
+		return errors.New("vault: address and role_id are required")
 	case (v.SecretID == "") == (v.SecretIDFile == ""):
 		return errors.New("vault: secret_id or secret_id_file, one of them")
 	}
+	// The providers on namespaces.vault's path: it names the namespace,
+	// and with several providers the provider.
+	for name, p := range providers {
+		if p.Vault != nil {
+			continue
+		}
+		v := t.Vault
+		switch {
+		case v.Path == "":
+			return fmt.Errorf("vault: path is required, for %s", name)
+		case !strings.Contains(v.Mount, "{namespace}") && !strings.Contains(v.Path, "{namespace}"):
+			return errors.New("vault: mount or path must name the namespace, as {namespace}")
+		case len(providers) > 1 && !strings.Contains(v.Mount, "{provider}") && !strings.Contains(v.Path, "{provider}"):
+			return errors.New("vault: mount or path must name the provider, as {provider}, with several providers: services/{provider}/{namespace}")
+		}
+	}
 	return nil
+}
+
+// secretPlace is where provider name's secret is: its own vault's, over
+// namespaces.vault's, {provider} replaced.
+func (v vaultConfig) secretPlace(name string, p providerConfig) (mount, secret string) {
+	mount, secret = v.Mount, v.Path
+	if p.Vault != nil {
+		secret = p.Vault.Path
+		if p.Vault.Mount != "" {
+			mount = p.Vault.Mount
+		}
+	}
+	r := strings.NewReplacer("{provider}", name)
+	return r.Replace(mount), r.Replace(secret)
 }
 
 // resolved is the Vault configuration with ${VAR} replaced; lookup gives the
@@ -355,39 +537,8 @@ func (v vaultConfig) resolved(lookup func(string) (string, bool)) (vaultConfig, 
 	return v, nil
 }
 
-// typeNames are the resource types to expose, sorted.
-// dataSourceNames are the data sources to expose, sorted.
-func (f configFile) dataSourceNames() []string {
-	names := make([]string, 0, len(f.DataSources))
-	for t := range f.DataSources {
-		names = append(names, t)
-	}
-	sort.Strings(names)
-	return names
-}
-
-func (f configFile) typeNames() []string {
-	names := make([]string, 0, len(f.Types))
-	for t := range f.Types {
-		names = append(names, t)
-	}
-	sort.Strings(names)
-	return names
-}
-
-var pluginName = regexp.MustCompile(`^terraform-provider-([a-z0-9-]+)`)
-
 // providerVersion is an exact version, as a provider's releases name them.
 var providerVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
-
-// providerName is the provider's name, as its binary's name says it:
-// terraform-provider-example_v1.2.0 is example.
-func providerName(binaryPath string) string {
-	if m := pluginName.FindStringSubmatch(filepath.Base(binaryPath)); m != nil {
-		return m[1]
-	}
-	return filepath.Base(binaryPath)
-}
 
 // expand replaces ${VAR} in every string of v with the environment's VAR.
 func expand(v any, lookup func(string) (string, bool)) (any, error) {

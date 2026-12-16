@@ -13,15 +13,17 @@ up to `{namespace}`, a final `/namespaces` dropped, `/foreman/v1` for the
 default `/foreman/v1/namespaces/{namespace}`.
 
 ```sh
-curl -s localhost:8080/foreman/v1/-/providers   # the namespaces' processes: state, started, last used, requests in flight, served, failed
+curl -s localhost:8080/foreman/v1/-/providers   # the namespaces' processes, by provider: state, started, last used, requests in flight, served, failed
 curl -s localhost:8080/foreman/v1/-/metrics | grep ^mergen
 ```
 
 | Metric | |
 |---|---|
-| `mergen_providers` | processes running |
-| `mergen_provider_starts_total{result}` | `ok`, or `failed` (an unknown namespace included) |
-| `mergen_provider_stops_total{reason}` | `idle`, `max_age`, `evicted`, `gone`, `shutdown` |
+| `mergen_providers{provider}` | processes running |
+| `mergen_provider_starts_total{provider,result}` | `ok`, or `failed` (an unknown namespace included) |
+| `mergen_provider_stops_total{provider,reason}` | `idle`, `max_age`, `evicted`, `gone`, `shutdown` |
+
+`provider` is the providers entry's name.
 
 The metrics have no namespace label, namespaces being unbounded: `<root>/-/providers`
 names them. A process stopping once its last call ends is still counted,

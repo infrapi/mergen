@@ -27,13 +27,13 @@ type access struct {
 }
 
 // authorize asks the RBAC whether the request's caller may do what it asks
-// on the resource type t in the path's namespace: the verb is the method's,
+// on resource, a path segment, in the path's namespace: the verb is the method's,
 // get rather than list for a GET, which always names an id. The
 // authentication middleware has already refused a request without a valid
 // token; the decision is never cached, so an edited role applies to the
 // next request.
-func (h *handlers) authorize(t string) gin.HandlerFunc {
-	return h.authorizeResource(h.api.segment(t), func(c *gin.Context) bool { return c.Param("id") != "" })
+func (h *handlers) authorize(resource string) gin.HandlerFunc {
+	return h.authorizeResource(resource, func(c *gin.Context) bool { return c.Param("id") != "" })
 }
 
 // authorizeResource is authorize for resource, hasID telling a GET of one

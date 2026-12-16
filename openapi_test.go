@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/assert"
@@ -67,9 +68,24 @@ errors:
 func testAPI(t *testing.T) *api {
 	t.Helper()
 	types := map[string]tofu.Block{"grafana_folder": folder}
-	rs, errs, err := testParseRules(testRules, types)
+	f, err := parseTestConfig(testRules)
 	require.NoError(t, err)
-	return &api{provider: "grafana", basePath: "/grafana/v1/namespaces/{namespace}", namespacePattern: defaultNamespacePattern, types: types, rules: rs, errors: errs}
+	rs, errs, err := parseRules(f, "grafana.yaml", types)
+	require.NoError(t, err)
+	return &api{
+		providers: []string{"grafana"}, basePath: "/grafana/v1/namespaces/{namespace}", namespacePattern: defaultNamespacePattern,
+		served: f.served, dataServed: f.dataServed, types: types, rules: rs, errors: errs,
+	}
+}
+
+// oneProvider is the handlers' providers for testAPI's one provider.
+func oneProvider(ps providers, timeout time.Duration) map[string]providerSet {
+	return map[string]providerSet{"grafana": {providers: ps, timeout: timeout}}
+}
+
+// parseTestConfig is src after a providers section with grafana.
+func parseTestConfig(src string) (configFile, error) {
+	return parseConfig([]byte("providers:\n  grafana:\n    binary_path: terraform-provider-grafana_v4.35.0\n"+src), "grafana.yaml")
 }
 
 func TestSpecSchema(t *testing.T) {
@@ -145,8 +161,8 @@ func TestDocumentIsValidOpenAPI(t *testing.T) {
 }
 
 // testParseRules parses rules as a configuration file holding them would.
-func testParseRules(src string, types map[string]tofu.Block) (rules, []errorRule, error) {
-	f, err := parseConfig([]byte("provider:\n  binary_path: terraform-provider-grafana_v4.35.0\n"+src), "grafana.yaml")
+func testParseRules(src string, types map[string]tofu.Block) (rules, map[string][]errorRule, error) {
+	f, err := parseTestConfig(src)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -194,7 +210,7 @@ func TestParseRulesEmpty(t *testing.T) {
 	rs, errs, err := testParseRules("resources:\n  grafana_folder: {}\n", map[string]tofu.Block{"grafana_folder": folder})
 	require.NoError(t, err)
 	assert.Empty(t, rs["grafana_folder"])
-	assert.Empty(t, errs)
+	assert.Empty(t, errs["grafana"])
 }
 
 func TestEval(t *testing.T) {

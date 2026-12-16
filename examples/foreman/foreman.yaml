@@ -1,4 +1,4 @@
-# Everything mergen needs to serve the Foreman provider: hosts, the VMs or
+# Everything mergen needs to serve the Foreman provider's API: hosts, the VMs or
 # bare metal Foreman provisions, and what they are built from.
 #
 #   scripts/fetch-provider.sh terraform-coop/foreman 0.7.0
@@ -6,38 +6,40 @@
 #   FOREMAN_CLIENT_PASSWORD=... FOREMAN_ORGANIZATION_ID=1 FOREMAN_LOCATION_ID=2 \
 #     mergen serve -config examples/foreman/foreman.yaml
 #
-# Another provider is another file like this one, and no code.
+# Another provider is another entry in providers, or another file like this
+# one, and no code.
 
 # By default, the paths start with /foreman/v1/namespaces/{namespace}:
 # POST /foreman/v1/namespaces/acme/host.
 
-provider:
-  # As scripts/fetch-provider.sh prints it; {provider} in the API's paths is
-  # the name in it, foreman.
-  binary_path: providers/registry.terraform.io/terraform-coop/foreman/0.7.0/linux_amd64/terraform-provider-foreman_v0.7.0
+providers:
+  foreman:
+    # As scripts/fetch-provider.sh prints it. foreman, the entry's name, is
+    # {provider} in the API's paths, and its types' prefix: foreman_host.
+    binary_path: providers/registry.terraform.io/terraform-coop/foreman/0.7.0/linux_amd64/terraform-provider-foreman_v0.7.0
 
-  # Building a host can take long: a create is undone past this, and goes on
-  # when the caller leaves.
-  timeout: 30m
+    # Building a host can take long: a create is undone past this, and goes on
+    # when the caller leaves.
+    timeout: 30m
 
-  # The provider block, as in Terraform. ${VAR} is read from the environment
-  # when serving: keep secrets out of this file.
-  config:
-    server_hostname: ${FOREMAN_HOSTNAME}
-    server_protocol: https
-    client_username: ${FOREMAN_CLIENT_USERNAME}
-    client_password: ${FOREMAN_CLIENT_PASSWORD}
-    # What the provider creates and reads is in this organization and
-    # location: a Foreman taxonomy, the namespace in a shared setup.
-    organization_id: ${FOREMAN_ORGANIZATION_ID}
-    location_id: ${FOREMAN_LOCATION_ID}
-    # The provider writes its own log to ./terraform-provider-foreman.log by
-    # default; - keeps it on its standard error.
-    provider_logfile: "-"
-    provider_loglevel: WARNING
+    # The provider block, as in Terraform. ${VAR} is read from the environment
+    # when serving: keep secrets out of this file.
+    config:
+      server_hostname: ${FOREMAN_HOSTNAME}
+      server_protocol: https
+      client_username: ${FOREMAN_CLIENT_USERNAME}
+      client_password: ${FOREMAN_CLIENT_PASSWORD}
+      # What the provider creates and reads is in this organization and
+      # location: a Foreman taxonomy, the namespace in a shared setup.
+      organization_id: ${FOREMAN_ORGANIZATION_ID}
+      location_id: ${FOREMAN_LOCATION_ID}
+      # The provider writes its own log to ./terraform-provider-foreman.log by
+      # default; - keeps it on its standard error.
+      provider_logfile: "-"
+      provider_loglevel: WARNING
 
 # A provider process per namespace: a namespace is a Foreman organization.
-# Its secret in Vault is laid over provider.config: its organization and
+# Its secret in Vault is laid over the provider's config: its organization and
 # location, and the credentials of a Foreman user limited to them, so that a
 # namespace reaches nothing of another's.
 #

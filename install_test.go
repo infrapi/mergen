@@ -280,16 +280,16 @@ func assertEmptyCache(t *testing.T, in *installer) {
 
 func TestConfigSourceOrBinaryPath(t *testing.T) {
 	const types = "resources:\n  thing_a: {}\n"
-	f, err := parseConfig([]byte("provider:\n  source: example/thing\n  version: 1.2.0\n"+types), "x.yaml")
+	f, err := parseConfig([]byte("providers:\n  thing:\n    source: example/thing\n    version: 1.2.0\n"+types), "x.yaml")
 	require.NoError(t, err)
-	assert.Equal(t, "thing", f.Provider.Name)
+	assert.Equal(t, "example/thing", f.Providers["thing"].Source)
 
 	for _, bad := range []string{
-		"provider:\n  config: {}\n",
-		"provider:\n  binary_path: /x/terraform-provider-thing\n  source: example/thing\n  version: 1.2.0\n",
-		"provider:\n  source: example/thing\n",
-		"provider:\n  source: example/thing\n  version: '>= 1.0'\n",
-		"provider:\n  source: thing\n  version: 1.2.0\n",
+		"providers:\n  thing:\n    config: {}\n",
+		"providers:\n  thing:\n    binary_path: /x/terraform-provider-thing\n    source: example/thing\n    version: 1.2.0\n",
+		"providers:\n  thing:\n    source: example/thing\n",
+		"providers:\n  thing:\n    source: example/thing\n    version: '>= 1.0'\n",
+		"providers:\n  thing:\n    source: thing\n    version: 1.2.0\n",
 	} {
 		_, err := parseConfig([]byte(bad+types), "x.yaml")
 		assert.Error(t, err, bad)

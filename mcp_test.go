@@ -38,9 +38,9 @@ func mcpEngine(t *testing.T, p provider, m *mcpConfig) string {
 	e, err := server.NewServerGin(cfg, []string{"/grafana/v1"},
 		server.WithOpenAPI(server.OpenAPISpec{Name: "grafana v1", Path: "grafana/v1.json", Content: contract}))
 	require.NoError(t, err)
-	newHandlers(a, newShared(p, 10), time.Minute).routes(e)
+	newHandlers(a, oneProvider(newShared(p, 10), time.Minute)).routes(e)
 
-	f := configFile{Provider: providerConfig{Name: "grafana"}, MCP: m}
+	f := configFile{Providers: map[string]providerConfig{"grafana": {}}, MCP: m}
 	require.True(t, m.enabled())
 	opts, err := mcpOptions(f, a, nil)
 	require.NoError(t, err)
@@ -183,7 +183,7 @@ func TestParseConfigMCP(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "folders.md"), []byte("# Folders"), 0o600))
 	path := filepath.Join(dir, "grafana.yaml")
 	write := func(mcp string) {
-		require.NoError(t, os.WriteFile(path, []byte("provider:\n  binary_path: ./terraform-provider-grafana_v4.35.0\nresources:\n  grafana_folder: {}\nmcp:\n"+mcp), 0o600))
+		require.NoError(t, os.WriteFile(path, []byte("providers:\n  grafana:\n    binary_path: ./terraform-provider-grafana_v4.35.0\nresources:\n  grafana_folder: {}\nmcp:\n"+mcp), 0o600))
 	}
 
 	write("  documents:\n    - name: folders\n      file: folders.md\n")

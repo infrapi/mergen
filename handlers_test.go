@@ -123,7 +123,7 @@ func newTestEngine(t *testing.T, p provider) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	h := newHandlers(testAPI(t), newShared(p, 10), time.Minute)
+	h := newHandlers(testAPI(t), oneProvider(newShared(p, 10), time.Minute))
 	h.routes(engine)
 	return engine
 }
@@ -224,7 +224,7 @@ func TestParallelism(t *testing.T) {
 	p := newFakeProvider()
 	gin.SetMode(gin.TestMode)
 	e := gin.New()
-	newHandlers(testAPI(t), newShared(p, 1), time.Minute).routes(e)
+	newHandlers(testAPI(t), oneProvider(newShared(p, 1), time.Minute)).routes(e)
 
 	started, finish := make(chan struct{}), make(chan struct{})
 	p.create = func(context.Context) {
