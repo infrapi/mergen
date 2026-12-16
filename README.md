@@ -59,9 +59,10 @@ bin install github.com/infrapi/mergen ~/.local/bin/mergen
 
 ```yaml
 # grafana.yaml
-provider:
-  binary_path: providers/terraform-provider-grafana_v4.35.0
-  config: {url: "${GRAFANA_URL}", auth: "${GRAFANA_AUTH}"}
+providers:
+  grafana:
+    binary_path: providers/terraform-provider-grafana_v4.35.0
+    config: {url: "${GRAFANA_URL}", auth: "${GRAFANA_AUTH}"}
 resources:
   grafana_folder: {}
 ```

@@ -1,6 +1,6 @@
 ---
 title: Namespaces
-description: The path's namespace, and a provider process per namespace configured with the namespace's own credentials from Vault.
+description: The path's namespace, and a process of each provider per namespace configured with the namespace's own credentials from Vault.
 weight: 60
 ---
 
@@ -12,10 +12,11 @@ otherwise, such as `^[A-Za-z0-9_.-]{1,63}$`. Another is a 400. Keep `/` out of i
 segment of the path, and may end up in a Vault path or in an attribute
 through a rule's `ns`.
 
-Without `namespaces`, one provider, configured once, serves every namespace: the
-namespaces share its credentials, and only rules keep them apart. With it,
-each namespace gets a provider process of its own, configured with the
-namespace's secret in Vault laid over `provider.config`:
+Without `namespaces`, one process of each provider, configured once, serves
+every namespace: the namespaces share its credentials, and only rules keep
+them apart. With it, each namespace gets a process of each provider of its
+own, configured with the namespace's secret in Vault laid over the
+provider's `config`:
 
 ```yaml
 namespaces:
@@ -26,10 +27,11 @@ namespaces:
     role_id: ${VAULT_ROLE_ID}
     secret_id_file: /run/secrets/vault-secret-id   # read at each login; or secret_id
     # mount: secret                          # where the KV v2 engine is mounted; kv-{namespace} for one per namespace
-    path: mergen/foreman/{namespace}   # under the mount; mount or path must have {namespace}
+    path: mergen/foreman/{namespace}   # under the mount; mount or path must have {namespace},
+                                       # and {provider} with several providers
   # idle: 10m
   # max_age: 1h
-  # max_providers: 20
+  # max_providers: 20                       # processes of a provider at once
 ```
 
 ```sh
@@ -69,6 +71,46 @@ missing.
   whose process is not running; running ones go on.
 - `gen` reads the schemas from a provider with no configuration: it needs
   neither Vault nor credentials.
+
+## Several providers
+
+With several providers, each process reads its provider's own secret:
+`{provider}`, the providers entry's name, in the mount or the path, as
+`services/{provider}/{namespace}`. Every provider has a process per
+namespace, so a namespace's load or a provider's crash stays within that
+namespace.
+
+```yaml
+providers:
+  vsphere_dc1: {...}
+  vsphere_dc2: {...}
+  dns:
+    source: hashicorp/dns
+    version: 3.4.3
+    config: {update: {server: ns1.example.com}}
+    vault: {path: services/dns}        # one secret every namespace shares
+namespaces:
+  vault:
+    address: ${VAULT_ADDR}
+    role_id: ${VAULT_ROLE_ID}
+    secret_id_file: /run/secrets/vault-secret-id
+    path: services/{provider}/{namespace}
+```
+
+```text
+services/vsphere_dc1/acme   acme's credentials on vCenter dc1, over vsphere_dc1's config
+services/vsphere_dc2/acme   none: acme's requests to vms-dc2 are a 404, its others are served
+services/dns                every namespace's, over dns's config
+```
+
+- **A namespace without a provider's secret** is a 404 on that provider's
+  resources only.
+- **A provider's own `vault.path`** (and `mount`) replaces the one of
+  `namespaces.vault` for it; without `{namespace}`, it is one secret every
+  namespace shares, for credentials they share. Any namespace Kayra lets
+  through is then served by that provider: still a process per namespace.
+- One AppRole logs in for every provider: its policy must cover each one's
+  secrets.
 
 The namespaces' processes and their metrics: see
 [Operations](operations.md#what-runs). Tested with Grafana 13 and Vault: see

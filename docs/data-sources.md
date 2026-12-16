@@ -18,8 +18,8 @@ data_sources:
         maxLength: 40
 ```
 
-- `GET` on the data source's path, the provider's prefix stripped as for a
-  resource type: its arguments come in the query, the response is what it
+- `GET` on the data source's path, its name, or the type without its prefix
+  for a key that is a type, as for a resource: its arguments come in the query, the response is what it
   reads. A data source and a resource type of the same name share their
   path: `GET` reads the data source, `POST` creates.
 - An argument is a query parameter when it is a string, a number, a bool,

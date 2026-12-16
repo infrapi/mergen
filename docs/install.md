@@ -26,7 +26,7 @@ run as the `mergen` user:
 
 | File | What |
 |---|---|
-| `/etc/mergen/<provider>.yaml` | the provider's file: `provider.source` and `version`, or `binary_path` absolute |
+| `/etc/mergen/<api>.yaml` | the API's file: each provider's `source` and `version`, or `binary_path` absolute |
 | `/etc/mergen/terraformrc` | where providers are installed from and to, if by `source` (`TF_CLI_CONFIG_FILE`); `plugin_cache_dir` under `/var/lib/mergen`, the only directory the service writes |
 | `/etc/mergen/<provider>.env` | `INFRAPI_APP_*`, its own listen port |
 | `/etc/mergen/<provider>.secrets` | what `${VAR}` reads, such as `FOREMAN_CLIENT_PASSWORD`; 0600 root, read by systemd |
@@ -86,7 +86,7 @@ go build -o mergen .
 
 ## Providers
 
-With `provider.source` and `provider.version`, Mergen installs the
+With a provider's `source` and `version`, Mergen installs the
 provider as `terraform init` does, from Terraform's CLI configuration: the
 file `TF_CLI_CONFIG_FILE` names (`~/.terraformrc` otherwise).
 
