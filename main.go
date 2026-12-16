@@ -375,8 +375,9 @@ func (sp *startedProviders) close() error {
 // namespace, or, with namespaces configured, a pool that starts one per
 // namespace on demand, its secret read from Vault, which one AppRole logs
 // in to for all.
-func startProviders(ctx context.Context, f configFile) (sp *startedProviders, err error) {
-	sp = &startedProviders{sets: map[string]providerSet{}, configs: map[string]*namespaceConfigs{}}
+func startProviders(ctx context.Context, f configFile) (_ *startedProviders, err error) {
+	// sp, not the result: a failure returns nil, and stops what started.
+	sp := &startedProviders{sets: map[string]providerSet{}, configs: map[string]*namespaceConfigs{}}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, sp.close())
