@@ -16,6 +16,8 @@ type object = map[string]any
 // one of its providers, by its name in the API, and the rules the service
 // lays over their schemas.
 type api struct {
+	// name is the API's (configFile.apiName), its contract's title.
+	name string
 	// providers are the providers' names, sorted.
 	providers []string
 	basePath  string
@@ -172,7 +174,7 @@ func (a *api) document() object {
 	doc := object{
 		"openapi": "3.0.3",
 		"info": object{
-			"title":       strings.Join(a.providers, ", ") + " resources",
+			"title":       a.name,
 			"version":     "v1",
 			"description": "Generated from the resource schemas of the providers " + strings.Join(a.providers, ", ") + ".",
 		},

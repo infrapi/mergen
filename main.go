@@ -208,7 +208,7 @@ func build(f configFile, filename string, sources map[string]schemaSource) (*api
 		return nil, nil, fmt.Errorf("%s: %w", filename, err)
 	}
 	a := &api{
-		providers: f.providerNames(), basePath: f.API.BasePath, namespacePattern: f.API.NamespacePattern,
+		name: f.apiName(), providers: f.providerNames(), basePath: f.API.BasePath, namespacePattern: f.API.NamespacePattern,
 		served: f.served, dataServed: f.dataServed, types: schemas, bearer: f.Auth != nil,
 	}
 	if a.rules, a.errors, err = parseRules(f, filename, schemas); err != nil {

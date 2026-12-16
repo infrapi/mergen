@@ -370,21 +370,19 @@ func (f configFile) providerNames() []string {
 	return names
 }
 
-// apiName names the API's contract: its only provider's name, else its
-// group's first label (compute for /apis/compute.infrapi.io/...), else
-// its providers' names.
+// apiName names the API: its group's first label (compute for
+// /apis/compute.infrapi.io/...), whatever its providers; for another
+// base_path, its only provider's name, else its providers' names. It titles
+// the contract, names it in the docs page (<root>/-/openapi/<name>/v1.json)
+// and names the MCP server.
 func (f configFile) apiName() string {
-	names := f.providerNames()
-	if len(names) == 1 {
-		return names[0]
-	}
 	if group, ok := strings.CutPrefix(f.API.BasePath, "/apis/"); ok {
 		group, _, _ = strings.Cut(group, "/")
 		if label, _, _ := strings.Cut(group, "."); label != "" {
 			return label
 		}
 	}
-	return strings.Join(names, "-")
+	return strings.Join(f.providerNames(), "-")
 }
 
 // resolved is the provider's configuration block, with ${VAR} replaced;

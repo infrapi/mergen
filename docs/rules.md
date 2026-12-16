@@ -89,7 +89,10 @@ the service.
 
 No contract is kept in the repository: the service generates it at start
 from the file and the provider's schemas, and serves it at
-`<root>/-/openapi/<provider>/v1.json` and in Swagger UI at `<root>/-/docs`,
-`<root>` being `/<provider>/v1` by default (see [configuration](configuration.md)). `mergen gen`
+`<root>/-/openapi/<api>/v1.json` and in Swagger UI at `<root>/-/docs`,
+`<root>` being `/<provider>/v1` by default (see [configuration](configuration.md)).
+`<api>`, the contract's title, is the API group's first label
+(`compute` for `/apis/compute.infrapi.io/v1/...`), or for another
+`base_path` the provider's name. `mergen gen`
 writes it without starting the service, or checks a file before it is
 deployed: it fails as the service would.

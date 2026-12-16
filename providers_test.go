@@ -66,7 +66,7 @@ func TestParseConfigProviders(t *testing.T) {
 		"dns_a_record_set": {typ: "dns_a_record_set", provider: "dns", segment: "a_record_set"},
 	}, f.dataServed)
 	assert.Equal(t, []string{"dns", "vsphere_dc1", "vsphere_dc2"}, f.providerNames())
-	assert.Equal(t, "compute", f.apiName(), "the group's first label, with several providers")
+	assert.Equal(t, "compute", f.apiName(), "the group's first label")
 	assert.Equal(t, 10, f.Providers["dns"].Parallelism, "each provider's defaults")
 }
 
@@ -226,4 +226,29 @@ func TestStartProvidersFails(t *testing.T) {
 	sp, err := startProviders(context.Background(), f)
 	assert.Nil(t, sp)
 	assert.ErrorContains(t, err, "providers.dns")
+}
+
+// The API is named after its group, with one provider as with several: the
+// contract's title, its name in the docs page, the MCP server's.
+func TestAPIName(t *testing.T) {
+	for src, want := range map[string]string{
+		"api:\n  base_path: /apis/compute.infrapi.io/v1/namespaces/{namespace}\nproviders:\n  grafana: {binary_path: ./g}\nresources:\n  grafana_folder: {}\n":             "compute",
+		"providers:\n  grafana: {binary_path: ./g}\nresources:\n  grafana_folder: {}\n":                                                                                    "grafana",
+		"api:\n  base_path: /v1/namespaces/{namespace}\nproviders:\n  vsphere: {binary_path: ./v}\n  dns: {binary_path: ./d}\nresources:\n  vsphere_virtual_machine: {}\n": "dns-vsphere",
+	} {
+		f, err := parseConfig([]byte(src), "x.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, want, f.apiName(), src)
+	}
+
+	f, err := parseConfig([]byte("api:\n  base_path: /apis/compute.infrapi.io/v1/namespaces/{namespace}\nproviders:\n  grafana: {binary_path: ./g}\nresources:\n  grafana_folder: {}\n"), "x.yaml")
+	require.NoError(t, err)
+	_, contract, err := build(f, "x.yaml", map[string]schemaSource{"grafana": fakeSchemas{"grafana_folder": folder}})
+	require.NoError(t, err)
+	var doc struct {
+		Info struct{ Title, Description string } `json:"info"`
+	}
+	require.NoError(t, json.Unmarshal(contract, &doc))
+	assert.Equal(t, "compute", doc.Info.Title)
+	assert.Equal(t, "Generated from the resource schemas of the providers grafana.", doc.Info.Description)
 }
