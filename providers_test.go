@@ -217,3 +217,13 @@ func TestHandlersProviders(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, do(http.MethodPost, "records", folderBody), "dns's own error rule")
 	assert.Equal(t, http.StatusBadGateway, do(http.MethodPost, "vms-dc1", folderBody), "not vsphere's")
 }
+
+// A provider that does not start is an error, the ones started before it
+// stopped: no panic on the way out.
+func TestStartProvidersFails(t *testing.T) {
+	f, err := parseConfig([]byte(testProviders), "compute.yaml")
+	require.NoError(t, err)
+	sp, err := startProviders(context.Background(), f)
+	assert.Nil(t, sp)
+	assert.ErrorContains(t, err, "providers.dns")
+}
