@@ -150,11 +150,11 @@ rotated credential applies within one. A namespace whose configuration lacks
 a key of `call_headers` is a `502 upstream_auth`; a tool's own error, a
 `422 tool_error`; the bridged server down, a retryable `502`.
 
-See Kut's [mcp/bridge](https://infrapi.github.io/kut/packages/mcp/#bridging-another-mcp-server).
+See Kut's [mcp/bridge](https://infrapi.io/products/kut/docs/packages/mcp/#bridging-another-mcp-server).
 
 ## Several APIs behind one endpoint
 
-[Ülgen](https://infrapi.github.io/ulgen/) puts this endpoint behind a single
+[Ülgen](https://infrapi.io/products/ulgen/docs/) puts this endpoint behind a single
 MCP endpoint, next to other MCP servers. The agent logs in at Kayra once and
 gets every server's tools there, with the namespace as their `tenant`
 argument. Ülgen passes the caller's token on to Mergen, which still checks
