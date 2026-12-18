@@ -48,6 +48,31 @@ token and RBAC, the rules (`value`, `default`, `hidden`), the dry run and
 the error rules apply as for any HTTP client, and the call shows in the
 access log. An error is a tool error whose text is the problem document.
 
+### Per resource or data source
+
+An entry of `resources` or `data_sources` may set its own `mcp`: the REST
+API serves it either way.
+
+```yaml
+mcp:
+  writes: false                  # the default for every resource
+resources:
+  grafana_folder:
+    mcp: {writes: true}          # this one's create_, update_, delete_ tools too
+  grafana_team:
+    mcp: false                   # no tool, no document: REST only
+data_sources:
+  grafana_teams:
+    mcp: false                   # no read_teams
+```
+
+- `mcp: false`: the entry has no tool and no document, and the
+  instructions do not name it.
+- `mcp: {writes: true|false}`: a resource's create, update and delete tools
+  over `mcp.writes`; its `plan_` tools stay either way. The instructions
+  name the resources the agent may change when some only may. A data source
+  is read only: `writes` there is refused at start.
+
 ## Context
 
 Generated:

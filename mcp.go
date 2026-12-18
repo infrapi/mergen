@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -128,20 +129,38 @@ func mcpOptions(f configFile, a *api, bs *bridges) (mcp.Options, error) {
 	if !m.enabled() {
 		return mcp.Options{}, errors.New("mcp is disabled")
 	}
+	// The entries with tools: not those whose mcp is false.
 	types := make([]string, 0, len(a.types))
 	for t := range a.types {
-		types = append(types, t)
+		if !f.Types[t].mcpOff() {
+			types = append(types, t)
+		}
 	}
 	sort.Strings(types)
 	sources := make([]string, 0, len(a.dataSources))
 	for t := range a.dataSources {
-		sources = append(sources, t)
+		if !f.DataSources[t].mcpOff() {
+			sources = append(sources, t)
+		}
 	}
 	sort.Strings(sources)
+	// writes is each resource's: its own mcp.writes, else the server's.
+	writes := func(t string) bool {
+		if r := f.Types[t].MCP; r != nil && r.Writes != nil {
+			return *r.Writes
+		}
+		return m.Writes
+	}
+	var writable []string
+	for _, t := range types {
+		if writes(t) {
+			writable = append(writable, t)
+		}
+	}
 
 	docs := map[string]mcp.Document{}
 	for _, t := range types {
-		docs[t] = mcp.Document{Name: t, Title: t, Description: "The " + t + " resource type: its attributes, who sets them, their constraints, a minimal body", Content: []byte(a.typeDoc(t, m.Writes))}
+		docs[t] = mcp.Document{Name: t, Title: t, Description: "The " + t + " resource type: its attributes, who sets them, their constraints, a minimal body", Content: []byte(a.typeDoc(t, writes(t)))}
 	}
 	for _, ds := range sources {
 		docs[ds] = mcp.Document{Name: ds, Title: ds + " (data source)", Description: "The " + ds + " data source: its arguments and its answer", Content: []byte(a.dataDoc(ds))}
@@ -171,10 +190,14 @@ func mcpOptions(f configFile, a *api, bs *bridges) (mcp.Options, error) {
 	}
 	b.WriteString("Nothing lists the resources of a type: keep the id a create returns; get_ tools read one by its id.\n")
 	b.WriteString("plan_ tools are dry runs: they say what a create or an update would change, from the resource as it is now, and apply nothing. Planning an update with the spec a resource was created with shows what changed outside of the API (its drift).\n")
-	if m.Writes {
-		b.WriteString("Plan a change with its plan_ tool and show the plan before you make it.\n")
-	} else {
+	switch {
+	case len(writable) == 0:
 		b.WriteString("This server is read only: you cannot create, change nor delete anything.\n")
+	case len(writable) < len(types):
+		fmt.Fprintf(&b, "You may create, change and delete these resources only: %s; the others are read only.\n", strings.Join(a.labels(writable, a.served), ", "))
+		b.WriteString("Plan a change with its plan_ tool and show the plan before you make it.\n")
+	default:
+		b.WriteString("Plan a change with its plan_ tool and show the plan before you make it.\n")
 	}
 	b.WriteString("An error is an RFC 9457 problem: its detail says what went wrong, its solution what to do, retryable whether trying again may work.\n")
 	b.WriteString("\nBefore you write the spec of a resource type, read its document, resource doc://<type> (doc://" + strings.Join(types, ", doc://") + "): its attributes, which are yours to set, their constraints, a minimal body.\n")
@@ -194,11 +217,30 @@ func mcpOptions(f configFile, a *api, bs *bridges) (mcp.Options, error) {
 		b.WriteString("\n" + m.Instructions)
 	}
 
+	owners := a.operationOwners()
 	opts := mcp.Options{
 		Name:         "mergen-" + f.apiName(),
 		Version:      version(),
 		Instructions: b.String(),
 		Writes:       m.Writes,
+		// an entry whose mcp is false has no tool
+		Include: func(op mcp.Operation) bool {
+			o, ok := owners[op.Method+" "+op.Path]
+			if !ok {
+				return true
+			}
+			if o.data {
+				return !f.DataSources[o.name].mcpOff()
+			}
+			return !f.Types[o.name].mcpOff()
+		},
+		// a resource's create, update and delete per its own writes
+		WritesFor: func(op mcp.Operation) bool {
+			if o, ok := owners[op.Method+" "+op.Path]; ok && !o.data {
+				return writes(o.name)
+			}
+			return m.Writes
+		},
 	}
 	if bs != nil {
 		opts.Tools = bs.tools()
@@ -210,6 +252,30 @@ func mcpOptions(f configFile, a *api, bs *bridges) (mcp.Options, error) {
 		opts.Prompts = append(opts.Prompts, prompts[name])
 	}
 	return opts, nil
+}
+
+// owner is the resource or data source an operation of the contract serves.
+type owner struct {
+	name string
+	data bool
+}
+
+// operationOwners maps each operation of the contract, "<METHOD> <path>", to
+// the resource or data source it serves: a resource's create on its
+// collection, its get, update and delete on {id}; a data source's lookup,
+// a GET on its own collection, which may be a resource's.
+func (a *api) operationOwners() map[string]owner {
+	out := map[string]owner{}
+	for t := range a.types {
+		out[http.MethodPost+" "+a.base(t)] = owner{name: t}
+		for _, m := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+			out[m+" "+a.base(t)+"/{id}"] = owner{name: t}
+		}
+	}
+	for ds := range a.dataSources {
+		out[http.MethodGet+" "+a.dataBase(ds)] = owner{name: ds, data: true}
+	}
+	return out
 }
 
 func firstOf(s ...string) string {

@@ -19,6 +19,7 @@ import (
 	"github.com/infrapi/kut/pkg/config"
 	"github.com/infrapi/kut/pkg/mcp"
 	"github.com/infrapi/kut/pkg/server"
+	"github.com/infrapi/kut/pkg/tofu"
 )
 
 // mcpEngine is the service as serve sets it up with an mcp section: the
@@ -212,4 +213,67 @@ func TestMCPEndpoint(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	assert.NotEqual(t, http.StatusNotFound, resp.StatusCode)
+}
+
+// twoTypesMCP lists the tools, and the instructions, of an API with folders
+// and teams under the resources' and the mcp section's settings.
+func twoTypesMCP(t *testing.T, resources string, m *mcpConfig) ([]string, string) {
+	t.Helper()
+	types := map[string]tofu.Block{"grafana_folder": folder, "grafana_team": folder}
+	f, err := parseTestConfig("resources:\n" + resources)
+	require.NoError(t, err)
+	f.MCP = m
+	rs, errs, err := parseRules(f, "grafana.yaml", types)
+	require.NoError(t, err)
+	a := &api{
+		name: "grafana", providers: []string{"grafana"}, basePath: "/grafana/v1/namespaces/{namespace}", namespacePattern: defaultNamespacePattern,
+		served: f.served, dataServed: f.dataServed, types: types, rules: rs, errors: errs,
+	}
+	contract, err := json.Marshal(a.document())
+	require.NoError(t, err)
+	opts, err := mcpOptions(f, a, nil)
+	require.NoError(t, err)
+	h, err := mcp.New(contract, http.NotFoundHandler(), opts)
+	require.NoError(t, err)
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return mcpTools(t, mcpSession(t, srv.URL)), opts.Instructions
+}
+
+// mcp: false takes an entry's tools away; {writes: b} sets a resource's
+// writes over mcp.writes, its plan_ tools kept either way.
+func TestMCPPerEntry(t *testing.T) {
+	tools, instr := twoTypesMCP(t, "  grafana_folder: {}\n  grafana_team:\n    mcp: false\n", &mcpConfig{Writes: true})
+	assert.Equal(t, []string{"create_folder", "delete_folder", "get_folder", "plan_create_folder", "plan_update_folder", "update_folder"}, tools)
+	assert.NotContains(t, instr, "team", "no document nor mention of a type without tools")
+
+	tools, instr = twoTypesMCP(t, "  grafana_folder: {}\n  grafana_team:\n    mcp: {writes: true}\n", &mcpConfig{})
+	assert.Equal(t, []string{"create_team", "delete_team", "get_folder", "get_team",
+		"plan_create_folder", "plan_create_team", "plan_update_folder", "plan_update_team", "update_team"}, tools)
+	assert.Contains(t, instr, "these resources only: grafana_team; the others are read only")
+
+	tools, instr = twoTypesMCP(t, "  grafana_folder:\n    mcp: {writes: false}\n  grafana_team: {}\n", &mcpConfig{Writes: true})
+	assert.Equal(t, []string{"create_team", "delete_team", "get_folder", "get_team",
+		"plan_create_folder", "plan_create_team", "plan_update_folder", "plan_update_team", "update_team"}, tools)
+	assert.Contains(t, instr, "these resources only: grafana_team; the others are read only")
+
+	tools, instr = twoTypesMCP(t, "  grafana_folder:\n    mcp: {writes: false}\n  grafana_team: {}\n", &mcpConfig{})
+	assert.Equal(t, []string{"get_folder", "get_team", "plan_create_folder", "plan_create_team", "plan_update_folder", "plan_update_team"}, tools)
+	assert.Contains(t, instr, "This server is read only")
+}
+
+func TestParseConfigMCPPerEntry(t *testing.T) {
+	for src, want := range map[string]string{
+		"resources:\n  grafana_folder:\n    mcp: true\n":               "mcp: true is the default",
+		"resources:\n  grafana_folder:\n    mcp: {reads: false}\n":     `unknown key "reads"`,
+		"resources:\n  grafana_folder:\n    mcp: {writes: maybe}\n":    "mcp.writes: want true or false",
+		"data_sources:\n  grafana_folders:\n    mcp: {writes: true}\n": "a data source is read only",
+	} {
+		_, err := parseTestConfig(src)
+		require.ErrorContains(t, err, want, src)
+	}
+	f, err := parseTestConfig("resources:\n  grafana_folder:\n    mcp: false\ndata_sources:\n  grafana_folders:\n    mcp: false\n")
+	require.NoError(t, err)
+	assert.True(t, f.Types["grafana_folder"].mcpOff())
+	assert.True(t, f.DataSources["grafana_folders"].mcpOff())
 }
