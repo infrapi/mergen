@@ -176,7 +176,53 @@ type typeRules struct {
 	// its type's prefix unless set.
 	Provider   string                   `yaml:"provider"`
 	Attributes map[string]attributeRule `yaml:"attributes"`
+	// MCP is the entry's own MCP setting: false, no tool; {writes: b}, a
+	// resource's create, update and delete tools over mcp.writes.
+	MCP *mcpRule `yaml:"mcp"`
 }
+
+// mcpRule is a resource's or a data source's MCP setting.
+type mcpRule struct {
+	// Off: the entry has no tool, nor a document; it stays in the REST API.
+	Off bool
+	// Writes, when set, is the resource's mcp.writes.
+	Writes *bool
+}
+
+// UnmarshalYAML reads mcp: false, or mcp: {writes: true|false}.
+func (r *mcpRule) UnmarshalYAML(n *yaml.Node) error {
+	const want = "want false, or {writes: true|false}"
+	switch n.Kind {
+	case yaml.ScalarNode:
+		var on bool
+		if err := n.Decode(&on); err != nil {
+			return fmt.Errorf("mcp: %s", want)
+		}
+		if on {
+			return fmt.Errorf("mcp: true is the default: %s", want)
+		}
+		r.Off = true
+		return nil
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			key, val := n.Content[i], n.Content[i+1]
+			if key.Value != "writes" {
+				return fmt.Errorf("mcp: unknown key %q: %s", key.Value, want)
+			}
+			var w bool
+			if err := val.Decode(&w); err != nil {
+				return fmt.Errorf("mcp.writes: want true or false")
+			}
+			r.Writes = &w
+		}
+		return nil
+	default:
+		return fmt.Errorf("mcp: %s", want)
+	}
+}
+
+// off tells whether the entry has no MCP tool.
+func (t typeRules) mcpOff() bool { return t.MCP != nil && t.MCP.Off }
 
 type attributeRule struct {
 	Value       *string  `yaml:"value"`
@@ -244,6 +290,11 @@ func parseConfig(src []byte, filename string) (configFile, error) {
 	}
 	if f.dataServed, err = f.resolve("data_sources", f.DataSources); err != nil {
 		return configFile{}, fmt.Errorf("%s: %w", filename, err)
+	}
+	for _, name := range sortedKeys(f.DataSources) {
+		if r := f.DataSources[name].MCP; r != nil && r.Writes != nil {
+			return configFile{}, fmt.Errorf("%s: data_sources.%s.mcp.writes: a data source is read only: mcp: false, or nothing", filename, name)
+		}
 	}
 	if f.Auth != nil {
 		if err := f.Auth.check(f.API.BasePath); err != nil {
