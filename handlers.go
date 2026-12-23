@@ -381,6 +381,7 @@ func applyBlock(b tofu.Block, rs map[string]rule, t, prefix, namespace string, s
 	}
 	for name, r := range rs {
 		path := joinPath(prefix, name)
+		defaulted := false
 		switch {
 		case r.Value != nil:
 			v, err := r.Value.eval(namespace, spec)
@@ -401,20 +402,29 @@ func applyBlock(b tofu.Block, rs map[string]rule, t, prefix, namespace string, s
 				return nil, infraerrors.Invalid("%s: derived from %s: %v", path, r.Default.source, err)
 			}
 			config[name] = v
-		}
-		if len(r.Nested) == 0 {
-			continue
+			defaulted = true
 		}
 		nb, ok := nestedOf(b, name)
-		if !ok {
+		if !ok || (len(r.Nested) == 0 && !defaulted) {
 			continue
 		}
-		v, err := applyNested(nb, r.Nested, t, path, namespace, spec, config[name], prior[name])
-		if err != nil {
-			return nil, err
+		if len(r.Nested) > 0 {
+			v, err := applyNested(nb, r.Nested, t, path, namespace, spec, config[name], prior[name])
+			if err != nil {
+				return nil, err
+			}
+			if v != nil {
+				config[name] = v
+			}
 		}
-		if v != nil {
-			config[name] = v
+		// A default the start could not evaluate: what it gave, with the
+		// rules under it applied, must hold what the block requires.
+		if defaulted {
+			for _, el := range elements(nb, config[name]) {
+				if err := holds(nb.Block, nil, el, path); err != nil {
+					return nil, infraerrors.New(http.StatusInternalServerError, "rules", "%s.%s: the default %s %v: fix the API's configuration", t, path, r.Default.source, err)
+				}
+			}
 		}
 	}
 	return config, nil

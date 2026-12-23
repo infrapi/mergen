@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zclconf/go-cty/cty"
 
+	infraerrors "github.com/infrapi/kut/pkg/errors"
 	"github.com/infrapi/kut/pkg/tofu"
 )
 
@@ -444,4 +445,24 @@ func TestHiddenDefaultNestedAttribute(t *testing.T) {
 		map[string]tofu.Block{"grafana_folder": alertmanager})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "which is no object")
+}
+
+// A default that reads ns is checked at start for a sample namespace; one
+// that reads the request, when a request gives it.
+func TestBlockDefaultReadingVariables(t *testing.T) {
+	types := map[string]tofu.Block{"grafana_folder": alertmanager}
+	_, _, err := testParseRules("resources:\n  grafana_folder:\n    attributes:\n"+
+		"      route:\n        hidden: true\n        default: '[{\"receiver\": ns}]'\n", types)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "route: default: gives no group_wait, which route needs")
+
+	all, _, err := testParseRules("resources:\n  grafana_folder:\n    attributes:\n"+
+		"      route:\n        default: '[{\"receiver\": spec.templates[0]}]'\n", types)
+	require.NoError(t, err, "what reads spec is known per request")
+	_, err = applyRules(alertmanager, all["grafana_folder"], "mimir_alertmanager_config", "acme",
+		map[string]any{"templates": []any{"ops"}}, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "route: the default")
+	assert.Contains(t, err.Error(), "gives no group_wait, which route needs")
+	assert.Equal(t, 500, infraerrors.ErrorCode(err), "the API's configuration, not the caller's request")
 }

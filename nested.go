@@ -149,9 +149,14 @@ func creatable(b tofu.Block, rs map[string]rule, prefix string) error {
 	return nil
 }
 
-// complete checks the defaults of blocks and nested attributes that are
-// constants: each object they give holds the attributes and blocks it
-// requires, or a rule under it gives them.
+// sampleNamespace stands for the namespace when the start evaluates a
+// default that reads ns.
+const sampleNamespace = "namespace"
+
+// complete checks the defaults of blocks and nested attributes that do not
+// read the request: each object they give holds the attributes and blocks
+// it requires, or a rule under it gives them. One that reads ns is
+// evaluated for a sample namespace; if that fails, the request checks it.
 func complete(b tofu.Block, rs map[string]rule, prefix string) error {
 	for _, name := range sortedKeys(rs) {
 		r := rs[name]
@@ -160,10 +165,13 @@ func complete(b tofu.Block, rs map[string]rule, prefix string) error {
 			continue
 		}
 		path := joinPath(prefix, name)
-		if r.Default != nil && r.Default.constant {
-			v, err := r.Default.eval("", nil)
-			if err != nil {
+		if r.Default != nil && !r.Default.readsSpec {
+			v, err := r.Default.eval(sampleNamespace, nil)
+			if err != nil && r.Default.constant {
 				return fmt.Errorf("%s: default: %w", path, err)
+			}
+			if err != nil {
+				v = nil // known for a real namespace only
 			}
 			for _, el := range elements(nb, v) {
 				if err := holds(nb.Block, r.Nested, el, path); err != nil {

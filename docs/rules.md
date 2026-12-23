@@ -104,9 +104,11 @@ resources:
 - `hidden` leaves the block out of the contract, so a request that sends
   it is refused, and out of the answer and the dry run. A required block is
   hidden only with a default.
-- The start checks a default that reads no variable: its form, and the
-  attributes and blocks its objects require, unless a rule under the block
-  gives them. A default that reads `ns` is checked by its type only.
+- The start checks a default's form, and the attributes and blocks its
+  objects require, unless a rule under the block gives them; one that
+  reads `ns` is evaluated for a sample namespace. One that reads
+  `spec.<attribute>` is checked when a request gives it: what it lacks is
+  an error of the API's configuration, a 500, not the caller's.
 
 ## Types
 

@@ -71,6 +71,8 @@ type expr struct {
 	prog     cel.Program
 	out      *cel.Type
 	constant bool
+	// readsSpec: the request's attributes, known per request only.
+	readsSpec bool
 }
 
 // valueEnv compiles value expressions, which see the namespace only, as ns:
@@ -241,14 +243,14 @@ func compile(env *cel.Env, source string) (*expr, error) {
 		return nil, err
 	}
 	// A variable is a reference with a name and no overload: ns or spec.
-	constant := true
+	e := &expr{source: source, prog: prog, out: checked.OutputType(), constant: true}
 	for _, ref := range checked.NativeRep().ReferenceMap() {
 		if ref.Name != "" && len(ref.OverloadIDs) == 0 {
-			constant = false
-			break
+			e.constant = false
+			e.readsSpec = e.readsSpec || ref.Name == "spec"
 		}
 	}
-	return &expr{source: source, prog: prog, out: checked.OutputType(), constant: constant}, nil
+	return e, nil
 }
 
 // checkReads makes sure a default reads spec only as spec.<attribute>, of
