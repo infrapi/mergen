@@ -41,6 +41,88 @@ resources:
 
 An unknown key, a misspelt `maxlength` included, stops the service.
 
+## Nested blocks
+
+A dotted path reaches an attribute inside nested blocks or nested
+attributes, each segment a block's or an attribute's name:
+
+```yaml
+resources:
+  compute_instance:
+    attributes:
+      boot_disk.encryption.kms_key:            # boot_disk and encryption: one object each
+        value: '"projects/platform/keys/" + ns'
+      network_interface.address:               # network_interface: a list
+        pattern: '^10\.'
+      network_interface.access_config.tier:
+        default: '"standard"'
+```
+
+A rule applies to the attribute in each object of the blocks on its path:
+
+| setting | in a block of one object | in a repeated block (list, set, map) |
+|---|---|---|
+| `pattern`, `minLength`, `maxLength`, `enum`, `description`, `hidden`, `ignore_drift` | yes | yes, in each object |
+| `default` | yes | yes, in each object the request holds; it creates none |
+| `value` | yes; it creates the objects on its path the request lacks | refused at start |
+
+A block of one object is a single or a group, or a list or set of at most
+one, as SDKv2 providers write a single block. `value` decides which
+namespace a resource belongs to, which a repeated block would leave
+unclear. As it creates the blocks on its path, their other required
+attributes need a `value` or a `default`. A data source takes no dotted
+path, its arguments coming in the query. On an update, the current value
+wins over a default in a block of one object or in a map's object of the
+same key; a list's objects are not matched with the request's.
+
+### A whole block
+
+A path that ends on a block takes `default`, `hidden` and `description`
+only:
+
+```yaml
+resources:
+  compute_instance:
+    attributes:
+      scheduling:                    # given when the request has none
+        default: '[{"preemptible": false, "maintenance": "migrate"}]'
+      scheduling.maintenance:        # the rules under it apply to the default too
+        enum: [migrate, terminate]
+      boot_disk.debug_console:       # no caller sets it, no answer shows it
+        hidden: true
+```
+
+- `default` gives the block when the request has none: absent, `null`, an
+  empty list or map. Its form is the block's in JSON: a list for a list or
+  a set, a single block of SDKv2 included, an object for a single, a map
+  for a map. A request that gives the block keeps it whole, with no merge;
+  on an update, the current block wins. A required block with a default is
+  optional in the contract.
+- `hidden` leaves the block out of the contract, so a request that sends
+  it is refused, and out of the answer and the dry run. A required block is
+  hidden only with a default.
+- The start checks a default that reads no variable: its form, and the
+  attributes and blocks its objects require, unless a rule under the block
+  gives them. A default that reads `ns` is checked by its type only.
+
+## Types
+
+The start checks that a `value` or a `default` gives what the attribute
+takes, as the provider decodes JSON: a string takes a number or a bool too,
+a number or a bool a string only if it reads as one. An expression that
+reads no variable is evaluated at start, its result also checked against
+the rule's constraints; what reads `spec.<attribute>` is only known per
+request.
+
+| | |
+|---|---|
+| `value: '587'` on a string | started: the provider takes `"587"` |
+| `default: '"5"'` on a number | started |
+| `value: ns` on a bool | stops: gives a string, the attribute is bool |
+| `default: '["5m"]'` on a string | stops: which is no string |
+| `default: '"root"'` with `pattern: '@example\.com$'` | stops: does not match |
+| `default: '[{"preemptible": false}]'` on `scheduling`, whose `maintenance` is required | stops: gives no maintenance, which scheduling needs |
+
 ## Errors
 
 `pkg/tofu` classifies what it can: a configuration the provider refuses is a

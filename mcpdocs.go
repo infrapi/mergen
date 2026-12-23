@@ -37,24 +37,18 @@ func (a *api) typeDoc(t string, writes bool) string {
 	fmt.Fprintf(&w, "Tools: `%s`. A create's and an update's `body` is the spec below; the answer is the resource, with its `id`.\n\n", strings.Join(tools, "`, `"))
 
 	w.WriteString("## Attributes\n\n| Attribute | Type | Set by | Notes |\n|---|---|---|---|\n")
-	var fixed, drift []string
 	for _, name := range sortedKeys(b.Attributes) {
-		attr, r := b.Attributes[name], rs[name]
-		switch {
-		case r.Hidden:
-			continue
-		case r.Value != nil:
-			fixed = append(fixed, name)
+		if r := rs[name]; r.Hidden || r.Value != nil {
 			continue
 		}
-		if r.IgnoreDrift {
-			drift = append(drift, name)
-		}
-		attrRow(&w, name, attr, r, name == "id")
+		attrRow(&w, name, b.Attributes[name], rs[name], name == "id")
 	}
 	for _, name := range sortedKeys(b.Blocks) {
-		blockRows(&w, name, b.Blocks[name])
+		if !rs[name].Hidden {
+			blockRows(&w, name, b.Blocks[name], rs[name])
+		}
 	}
+	fixed, drift := ruledPaths(rs, "")
 	w.WriteString("\n")
 	if len(fixed) > 0 {
 		fmt.Fprintf(&w, "Set by the service, from the namespace; not in the body: `%s`.\n\n", strings.Join(fixed, "`, `"))
@@ -145,22 +139,49 @@ func attrRow(w *strings.Builder, name string, attr tofu.Attribute, r rule, id bo
 	fmt.Fprintf(w, "| `%s` | %s | %s | %s |\n", name, typeName(attr), by, notes(attr, r, false))
 	if attr.Nested != nil {
 		for _, sub := range sortedKeys(attr.Nested.Attributes) {
-			attrRow(w, name+"."+sub, attr.Nested.Attributes[sub], rule{}, false)
+			if sr := r.Nested[sub]; !sr.Hidden && sr.Value == nil {
+				attrRow(w, name+"."+sub, attr.Nested.Attributes[sub], sr, false)
+			}
 		}
 	}
 }
 
-func blockRows(w *strings.Builder, name string, nb tofu.NestedBlock) {
+// ruledPaths are the dotted paths of the attributes a value fixes, and of
+// those a plan does not compare, hidden ones left out. Sorted.
+func ruledPaths(rs map[string]rule, prefix string) (fixed, drift []string) {
+	for _, name := range sortedKeys(rs) {
+		r, path := rs[name], joinPath(prefix, name)
+		switch {
+		case r.Hidden:
+			continue // nothing under it is shown either
+		case r.Value != nil:
+			fixed = append(fixed, path)
+		case r.IgnoreDrift:
+			drift = append(drift, path)
+		}
+		f, d := ruledPaths(r.Nested, path)
+		fixed, drift = append(fixed, f...), append(drift, d...)
+	}
+	return fixed, drift
+}
+
+// blockRows are the rows of block nb and what it holds, r the block's rule.
+func blockRows(w *strings.Builder, name string, nb tofu.NestedBlock, r rule) {
+	rs := r.Nested
 	by := "you, optional"
-	if nb.MinItems > 0 {
+	if nb.MinItems > 0 && r.Default == nil {
 		by = "you, required"
 	}
-	fmt.Fprintf(w, "| `%s` | %s | %s | %s |\n", name, nestingName(nb.Nesting), by, cell(nb.Description))
+	fmt.Fprintf(w, "| `%s` | %s | %s | %s |\n", name, nestingName(nb.Nesting), by, notes(tofu.Attribute{Description: nb.Description}, r, false))
 	for _, sub := range sortedKeys(nb.Attributes) {
-		attrRow(w, name+"."+sub, nb.Attributes[sub], rule{}, false)
+		if r := rs[sub]; !r.Hidden && r.Value == nil {
+			attrRow(w, name+"."+sub, nb.Attributes[sub], r, false)
+		}
 	}
 	for _, sub := range sortedKeys(nb.Blocks) {
-		blockRows(w, name+"."+sub, nb.Blocks[sub])
+		if !rs[sub].Hidden {
+			blockRows(w, name+"."+sub, nb.Blocks[sub], rs[sub])
+		}
 	}
 }
 
@@ -244,14 +265,14 @@ func example(b tofu.Block, rs map[string]rule, top bool) map[string]any {
 		case len(r.Enum) > 0:
 			out[name] = r.Enum[0]
 		case attr.Nested != nil:
-			out[name] = repeat(attr.Nested.Nesting, example(attr.Nested.Block, nil, false))
+			out[name] = repeat(attr.Nested.Nesting, example(attr.Nested.Block, r.Nested, false))
 		default:
 			out[name] = sample(attr.Type)
 		}
 	}
 	for name, nb := range b.Blocks {
-		if nb.MinItems > 0 {
-			out[name] = repeat(nb.Nesting, example(nb.Block, nil, false))
+		if nb.MinItems > 0 && rs[name].Default == nil && !rs[name].Hidden {
+			out[name] = repeat(nb.Nesting, example(nb.Block, rs[name].Nested, false))
 		}
 	}
 	return out

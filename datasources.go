@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/zclconf/go-cty/cty"
@@ -53,11 +54,14 @@ func parseDataRules(f configFile, filename string, sources map[string]tofu.Block
 		out[ds] = map[string]rule{}
 		for name, ar := range tr.Attributes {
 			where := fmt.Sprintf("%s: data_sources.%s.attributes.%s", filename, ds, name)
+			if strings.Contains(name, ".") {
+				return nil, fmt.Errorf("%s: a data source's arguments come in the query: no dotted path", where)
+			}
 			attr, ok := b.Attributes[name]
 			if !ok || attr.Usage == tofu.UsageComputed {
 				return nil, fmt.Errorf("%s: %s has no argument %q", where, ds, name)
 			}
-			r, err := compileRule(ar, b)
+			r, err := compileRule(ar, b, attr)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", where, err)
 			}
@@ -91,7 +95,7 @@ func (h *handlers) read(ds string) gin.HandlerFunc {
 			server.AbortError(c, err)
 			return
 		}
-		config, err := applyRules(rs, ds, c.Param("namespace"), spec, nil)
+		config, err := applyRules(b, rs, ds, c.Param("namespace"), spec, nil)
 		if err != nil {
 			server.AbortError(c, err)
 			return

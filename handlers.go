@@ -254,20 +254,57 @@ func (h *handlers) undo(ctx context.Context, p provider, t string, res tofu.Reso
 // owns reports whether every attribute a rule fixes has, in state, the
 // value the rule gives for this namespace.
 func (h *handlers) owns(t, namespace string, state map[string]any) (bool, error) {
-	for name, r := range h.api.rules[t] {
-		if r.Value == nil {
+	return ownsBlock(h.api.types[t], h.api.rules[t], t, "", namespace, state)
+}
+
+// ownsBlock is owns for state, an object of block b, prefix its path; a
+// value under a block is under blocks of one object each, which the state
+// must hold.
+func ownsBlock(b tofu.Block, rs map[string]rule, t, prefix, namespace string, state map[string]any) (bool, error) {
+	for name, r := range rs {
+		if r.Value != nil {
+			want, err := r.Value.eval(namespace, nil)
+			if err != nil {
+				return false, fmt.Errorf("%s.%s: value: %w", t, joinPath(prefix, name), err)
+			}
+			// Compared as text: a rule may give a number to a string attribute.
+			if fmt.Sprint(state[name]) != fmt.Sprint(want) {
+				return false, nil
+			}
+		}
+		if !hasValue(r.Nested) {
 			continue
 		}
-		want, err := r.Value.eval(namespace, nil)
-		if err != nil {
-			return false, fmt.Errorf("%s.%s: value: %w", t, name, err)
+		nb, ok := nestedOf(b, name)
+		if !ok {
+			continue
 		}
-		// Compared as text: a rule may give a number to a string attribute.
-		if fmt.Sprint(state[name]) != fmt.Sprint(want) {
+		el := uniqueElement(nb, state[name])
+		if el == nil {
 			return false, nil
+		}
+		if owns, err := ownsBlock(nb.Block, r.Nested, t, joinPath(prefix, name), namespace, el); err != nil || !owns {
+			return owns, err
 		}
 	}
 	return true, nil
+}
+
+// uniqueElement is the object a block of one object holds in v, nil if
+// none.
+func uniqueElement(nb tofu.NestedBlock, v any) map[string]any {
+	switch v := v.(type) {
+	case map[string]any:
+		if nb.Nesting == tofu.NestingSingle || nb.Nesting == tofu.NestingGroup {
+			return v
+		}
+	case []any:
+		if len(v) > 0 {
+			m, _ := v[0].(map[string]any)
+			return m
+		}
+	}
+	return nil
 }
 
 // fail answers with a provider's error. pkg/tofu classifies what it can: a
@@ -325,37 +362,131 @@ func decodeSpec(c *gin.Context) (map[string]any, bool) {
 // an update, the current value wins over the default, so that renaming a
 // folder does not change the uid derived from its first name.
 func (h *handlers) config(t, namespace string, spec, prior map[string]any) (map[string]any, error) {
-	return applyRules(h.api.rules[t], t, namespace, spec, prior)
+	return applyRules(h.api.types[t], h.api.rules[t], t, namespace, spec, prior)
 }
 
 // applyRules is config, for the rules rs of t, a resource type's or a data
-// source's.
-func applyRules(rs map[string]rule, t, namespace string, spec, prior map[string]any) (map[string]any, error) {
-	config := maps.Clone(spec)
+// source's, whose block is b.
+func applyRules(b tofu.Block, rs map[string]rule, t, namespace string, spec, prior map[string]any) (map[string]any, error) {
+	return applyBlock(b, rs, t, "", namespace, spec, spec, prior)
+}
+
+// applyBlock is obj, an object of block b in the request at path prefix,
+// with the rules rs applied; prior is the same object in the current
+// resource. Expressions read spec, the whole request.
+func applyBlock(b tofu.Block, rs map[string]rule, t, prefix, namespace string, spec, obj, prior map[string]any) (map[string]any, error) {
+	config := maps.Clone(obj)
+	if config == nil {
+		config = map[string]any{}
+	}
 	for name, r := range rs {
+		path := joinPath(prefix, name)
 		switch {
 		case r.Value != nil:
 			v, err := r.Value.eval(namespace, spec)
 			if err != nil {
-				return nil, fmt.Errorf("%s.%s: value: %w", t, name, err)
+				return nil, fmt.Errorf("%s.%s: value: %w", t, path, err)
 			}
 			config[name] = v
-		case r.Default != nil && config[name] == nil:
-			if v, ok := prior[name]; ok && v != nil && v != "" {
+		case r.Default != nil && absent(config[name]):
+			if v, ok := prior[name]; ok && !absent(v) && v != "" {
 				config[name] = v
-				continue
+				break
 			}
 			v, err := r.Default.eval(namespace, spec)
 			if err != nil {
-				return nil, infraerrors.Invalid("%s: no value, and the default %s cannot be computed: %v", name, r.Default.source, err)
+				return nil, infraerrors.Invalid("%s: no value, and the default %s cannot be computed: %v", path, r.Default.source, err)
 			}
 			if err := r.check(v); err != nil {
-				return nil, infraerrors.Invalid("%s: derived from %s: %v", name, r.Default.source, err)
+				return nil, infraerrors.Invalid("%s: derived from %s: %v", path, r.Default.source, err)
 			}
+			config[name] = v
+		}
+		if len(r.Nested) == 0 {
+			continue
+		}
+		nb, ok := nestedOf(b, name)
+		if !ok {
+			continue
+		}
+		v, err := applyNested(nb, r.Nested, t, path, namespace, spec, config[name], prior[name])
+		if err != nil {
+			return nil, err
+		}
+		if v != nil {
 			config[name] = v
 		}
 	}
 	return config, nil
+}
+
+// applyNested applies the rules rs to each object of block nb in v: a
+// default fills the objects there are; a value, under blocks of one object
+// only, creates the object when there is none, or the state would not hold
+// it. prior gives the current values of blocks of one object, and of a map's
+// objects by key: a list's are not matched with the request's.
+func applyNested(nb tofu.NestedBlock, rs map[string]rule, t, path, namespace string, spec map[string]any, v, prior any) (any, error) {
+	switch nb.Nesting {
+	case tofu.NestingSingle, tofu.NestingGroup:
+		el, _ := v.(map[string]any)
+		if el == nil && !hasValue(rs) {
+			return v, nil
+		}
+		p, _ := prior.(map[string]any)
+		return applyBlock(nb.Block, rs, t, path, namespace, spec, el, p)
+	case tofu.NestingList, tofu.NestingSet:
+		list, _ := v.([]any)
+		if len(list) == 0 {
+			if !unique(nb) || !hasValue(rs) {
+				return v, nil
+			}
+			list = []any{map[string]any{}}
+		}
+		var pl []any
+		if unique(nb) {
+			pl, _ = prior.([]any)
+		}
+		out := make([]any, len(list))
+		for i, e := range list {
+			el, ok := e.(map[string]any)
+			if !ok {
+				out[i] = e // the contract has refused it already
+				continue
+			}
+			var p map[string]any
+			if i < len(pl) {
+				p, _ = pl[i].(map[string]any)
+			}
+			applied, err := applyBlock(nb.Block, rs, t, fmt.Sprintf("%s[%d]", path, i), namespace, spec, el, p)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = applied
+		}
+		return out, nil
+	case tofu.NestingMap:
+		m, _ := v.(map[string]any)
+		if m == nil {
+			return v, nil
+		}
+		pm, _ := prior.(map[string]any)
+		out := make(map[string]any, len(m))
+		for k, e := range m {
+			el, ok := e.(map[string]any)
+			if !ok {
+				out[k] = e
+				continue
+			}
+			p, _ := pm[k].(map[string]any)
+			applied, err := applyBlock(nb.Block, rs, t, fmt.Sprintf("%s[%q]", path, k), namespace, spec, el, p)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = applied
+		}
+		return out, nil
+	}
+	return v, nil
 }
 
 // view is a resource as the API returns it: the provider's state, id
@@ -365,14 +496,45 @@ func (h *handlers) view(t string, res tofu.Resource) map[string]any {
 }
 
 // visible is attrs without the write-only attributes of b, nor those rs
-// hide.
+// hide, in nested blocks too.
 func visible(b tofu.Block, rs map[string]rule, attrs map[string]any) map[string]any {
 	state := make(map[string]any, len(attrs))
 	for k, v := range attrs {
 		if a, ok := b.Attributes[k]; (ok && a.WriteOnly) || rs[k].Hidden {
 			continue
 		}
+		if nb, ok := nestedOf(b, k); ok {
+			v = visibleNested(nb, rs[k].Nested, v)
+		}
 		state[k] = v
 	}
 	return state
+}
+
+// visibleNested is visible for each object of block nb in v.
+func visibleNested(nb tofu.NestedBlock, rs map[string]rule, v any) any {
+	switch v := v.(type) {
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = e
+			if m, ok := e.(map[string]any); ok {
+				out[i] = visible(nb.Block, rs, m)
+			}
+		}
+		return out
+	case map[string]any:
+		if nb.Nesting != tofu.NestingMap {
+			return visible(nb.Block, rs, v)
+		}
+		out := make(map[string]any, len(v))
+		for k, e := range v {
+			out[k] = e
+			if m, ok := e.(map[string]any); ok {
+				out[k] = visible(nb.Block, rs, m)
+			}
+		}
+		return out
+	}
+	return v
 }

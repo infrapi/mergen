@@ -96,7 +96,7 @@ or `go install`: see [Install](docs/install.md).
 | [Data sources](docs/data-sources.md) | read-only data sources, arguments in the query |
 | [MCP](docs/mcp.md) | the API as MCP tools for AI agents, with documents and prompts |
 | [Dry run](docs/dry-run.md) | `?dryRun=true`: the plan of a request, a resource's drift |
-| [Rules](docs/rules.md) | attribute rules, error rules, CEL expressions |
+| [Rules](docs/rules.md) | attribute rules, nested blocks included, error rules, CEL expressions and their types |
 | [Mapping](docs/mapping.md) | provider schema to OpenAPI, and why the service keeps no state |
 | [Operations](docs/operations.md) | provider processes, metrics, concurrency |
 | [Limits](docs/limits.md) | known limits and what is not covered |
