@@ -17,8 +17,10 @@ import (
 type ruleTarget struct {
 	segs []string
 	// attr is the attribute; for a block, an optional attribute holding it.
-	attr  tofu.Attribute
-	block bool
+	attr tofu.Attribute
+	// whole is "block" or "nested attribute" when the path names one whole,
+	// "" for a plain attribute.
+	whole string
 	// repeated is the path of the first block on the way that holds several
 	// objects, "" when each holds one.
 	repeated string
@@ -36,6 +38,9 @@ func resolve(t string, b tofu.Block, path string) (ruleTarget, error) {
 		if a, ok := cur.Attributes[seg]; ok {
 			if last {
 				tg.attr = a
+				if a.Nested != nil {
+					tg.whole = "nested attribute"
+				}
 				return tg, nil
 			}
 			if a.Nested == nil {
@@ -45,7 +50,7 @@ func resolve(t string, b tofu.Block, path string) (ruleTarget, error) {
 		} else if blk, ok := cur.Blocks[seg]; ok {
 			if last {
 				tg.attr = tofu.Attribute{Usage: tofu.UsageOptional, Nested: &blk, Description: blk.Description}
-				tg.block = true
+				tg.whole = "block"
 				return tg, nil
 			}
 			nb = blk

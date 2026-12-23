@@ -357,10 +357,16 @@ func TestParseBlockRules(t *testing.T) {
 			attr("receiver", "        default: '[{\"name\": \"ops\", \"webhook_configs\": [{}]}]'\n"),
 			"gives no url, which receiver.webhook_configs needs",
 		},
-		"an object for a list": {attr("global", "        default: '{\"smtp_from\": \"a\"}'\n"), "which is no list of object"},
-		"unknown key":          {attr("global", "        default: '[{\"nope\": \"a\"}]'\n"), "which is no list of object"},
-		"a value":              {attr("global", "        value: '[{}]'\n"), "global is a block: it takes a default, hidden or a description only"},
-		"hidden required":      {attr("route", "        hidden: true\n"), "hidden only with a value or a default"},
+		"an object for a list":    {attr("global", "        default: '{\"smtp_from\": \"a\"}'\n"), "which is no list of object"},
+		"unknown key":             {attr("global", "        default: '[{\"nope\": \"a\"}]'\n"), "which is no list of object"},
+		"a value":                 {attr("global", "        value: '[{}]'\n"), "global is a block: it takes a default, hidden or a description only"},
+		"ignore_drift on a block": {attr("global", "        ignore_drift: true\n"), "global is a block"},
+		"value on a nested attribute": {
+			attr("settings", "        value: '{\"region\": ns}'\n"),
+			"settings is a nested attribute: it takes a default, hidden, ignore_drift or a description only",
+		},
+		"pattern on a nested attribute": {attr("settings", "        pattern: x\n"), "settings is a nested attribute"},
+		"hidden required":               {attr("route", "        hidden: true\n"), "hidden only with a value or a default"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := testParseRules(c.src, types)

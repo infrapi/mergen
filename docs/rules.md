@@ -78,7 +78,9 @@ same key; a list's objects are not matched with the request's.
 ### A whole block
 
 A path that ends on a block takes `default`, `hidden` and `description`
-only:
+only; one that ends on a nested attribute, an object or a collection of
+objects in the provider's schema, takes `ignore_drift` too. Neither takes
+`value`, nor what checks a string:
 
 ```yaml
 resources:
@@ -98,6 +100,7 @@ resources:
   for a map. A request that gives the block keeps it whole, with no merge;
   on an update, the current block wins. A required block with a default is
   optional in the contract.
+- A nested attribute's `default` and `hidden` work the same way.
 - `hidden` leaves the block out of the contract, so a request that sends
   it is refused, and out of the answer and the dry run. A required block is
   hidden only with a default.

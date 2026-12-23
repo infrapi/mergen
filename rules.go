@@ -106,9 +106,12 @@ func parseRules(f configFile, filename string, types map[string]tofu.Block) (rul
 				return nil, nil, fmt.Errorf("%s: %w", where, err)
 			}
 			attr := tg.attr
-			if tg.block && (ar.Value != nil || ar.IgnoreDrift || ar.Pattern != "" ||
-				ar.MinLength != nil || ar.MaxLength != nil || len(ar.Enum) > 0) {
+			// A whole object, or several: what checks a string does not apply.
+			switch {
+			case tg.whole == "block" && (ar.IgnoreDrift || wholeRefuses(ar)):
 				return nil, nil, fmt.Errorf("%s: %s is a block: it takes a default, hidden or a description only", where, path)
+			case tg.whole == "nested attribute" && wholeRefuses(ar):
+				return nil, nil, fmt.Errorf("%s: %s is a nested attribute: it takes a default, hidden, ignore_drift or a description only", where, path)
 			}
 			// Only ignore_drift applies to what the provider alone sets.
 			onlyDrift := ar.IgnoreDrift && ar.Value == nil && ar.Default == nil && !ar.Hidden && ar.Pattern == "" &&
@@ -123,7 +126,7 @@ func parseRules(f configFile, filename string, types map[string]tofu.Block) (rul
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: %w", where, err)
 			}
-			required := attr.Usage == tofu.UsageRequired || (tg.block && attr.Nested.MinItems > 0)
+			required := attr.Usage == tofu.UsageRequired || (tg.whole == "block" && attr.Nested.MinItems > 0)
 			if r.Hidden && required && r.Value == nil && r.Default == nil {
 				return nil, nil, fmt.Errorf("%s: a required attribute can be hidden only with a value or a default", where)
 			}
@@ -158,6 +161,12 @@ func parseRules(f configFile, filename string, types map[string]tofu.Block) (rul
 		errs[name] = append(errs[name], top...)
 	}
 	return out, errs, nil
+}
+
+// wholeRefuses reports whether ar sets what a block or a nested attribute
+// does not take: a value, or a string's constraints.
+func wholeRefuses(ar attributeRule) bool {
+	return ar.Value != nil || ar.Pattern != "" || ar.MinLength != nil || ar.MaxLength != nil || len(ar.Enum) > 0
 }
 
 // compileRule compiles the rule of attribute attr, its expressions reading
