@@ -466,3 +466,40 @@ func TestBlockDefaultReadingVariables(t *testing.T) {
 	assert.Contains(t, err.Error(), "gives no group_wait, which route needs")
 	assert.Equal(t, 500, infraerrors.ErrorCode(err), "the API's configuration, not the caller's request")
 }
+
+// A required block of one object whose rules give all it requires may be
+// left out: it is created, the rules filling it.
+func TestRequiredBlockFilled(t *testing.T) {
+	src := "resources:\n  grafana_folder:\n    attributes:\n" +
+		"      route.receiver:\n        default: '\"probe-\" + ns'\n" +
+		"      route.group_wait:\n        default: '\"30s\"'\n"
+	all, _, err := testParseRules(src, map[string]tofu.Block{"grafana_folder": alertmanager})
+	require.NoError(t, err)
+	rs := all["grafana_folder"]
+
+	assert.NotContains(t, specSchema(alertmanager, rs, true)["required"], "route")
+	assert.NotContains(t, example(alertmanager, rs, true), "route")
+	got, err := applyRules(alertmanager, rs, "mimir_alertmanager_config", "acme", map[string]any{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"receiver": "probe-acme", "group_wait": "30s"}}, got["route"])
+
+	got, err = applyRules(alertmanager, rs, "mimir_alertmanager_config", "acme",
+		map[string]any{"route": []any{map[string]any{"receiver": "ops", "group_by": []any{"a"}}}}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"receiver": "ops", "group_by": []any{"a"}, "group_wait": "30s"}}, got["route"],
+		"a block the request gives is filled as before")
+
+	// One required attribute left without a rule: the block stays required.
+	half, _, err := testParseRules("resources:\n  grafana_folder:\n    attributes:\n"+
+		"      route.receiver:\n        default: ns\n", map[string]tofu.Block{"grafana_folder": alertmanager})
+	require.NoError(t, err)
+	assert.Contains(t, specSchema(alertmanager, half["grafana_folder"], true)["required"], "route")
+
+	// A list that needs one object at least gets one.
+	many, _, err := testParseRules("resources:\n  grafana_folder:\n    attributes:\n"+
+		"      receiver.name:\n        default: ns\n", map[string]tofu.Block{"grafana_folder": alertmanager})
+	require.NoError(t, err)
+	got, err = applyRules(alertmanager, many["grafana_folder"], "mimir_alertmanager_config", "acme", map[string]any{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"name": "acme"}}, got["receiver"])
+}

@@ -63,7 +63,7 @@ A rule applies to the attribute in each object of the blocks on its path:
 | setting | in a block of one object | in a repeated block (list, set, map) |
 |---|---|---|
 | `pattern`, `minLength`, `maxLength`, `enum`, `description`, `hidden`, `ignore_drift` | yes | yes, in each object |
-| `default` | yes | yes, in each object the request holds; it creates none |
+| `default` | yes | yes, in each object the request holds; it creates none, but see below |
 | `value` | yes; it creates the objects on its path the request lacks | refused at start |
 
 A block of one object is a single or a group, or a list or set of at most
@@ -74,6 +74,23 @@ attributes need a `value` or a `default`. A data source takes no dotted
 path, its arguments coming in the query. On an update, the current value
 wins over a default in a block of one object or in a map's object of the
 same key; a list's objects are not matched with the request's.
+
+A block the provider requires, of one object at least (`MinItems` 0 or
+1), whose rules give everything it requires, a `value` or a `default` on
+each required attribute and block, is optional in the contract: when the
+request leaves it out, it is created and the rules fill it.
+
+```yaml
+resources:
+  compute_instance:
+    attributes:
+      metadata.name:          # metadata: required, its one required attribute name
+        default: '"vm-" + ns'
+```
+
+A request without `metadata` gets `[{"name": "vm-acme"}]`, the
+provider's own defaults added to it; one with `metadata: [{"zone": "b"}]`
+gets the name too.
 
 ### A whole block
 

@@ -106,6 +106,64 @@ func place(rs map[string]rule, segs []string, r rule) {
 	rs[name] = n
 }
 
+// fillable reports whether the rules rs give all one object of block nb
+// requires, which the request may then leave out: when the block is
+// required, it is created and the rules fill it. A block of several
+// objects at least, or a map, is not.
+func fillable(nb tofu.NestedBlock, rs map[string]rule) bool {
+	if nb.Nesting == tofu.NestingMap || nb.MinItems > 1 || !gives(rs) {
+		return false
+	}
+	for name, a := range nb.Attributes {
+		r := rs[name]
+		if a.Usage == tofu.UsageRequired && r.Value == nil && r.Default == nil &&
+			(a.Nested == nil || !fillable(*a.Nested, r.Nested)) {
+			return false
+		}
+	}
+	for name, sub := range nb.Blocks {
+		if r := rs[name]; sub.MinItems > 0 && r.Default == nil && !fillable(sub, r.Nested) {
+			return false
+		}
+	}
+	return true
+}
+
+// gives reports whether a rule in rs, or under one, gives a value or a
+// default.
+func gives(rs map[string]rule) bool {
+	for _, r := range rs {
+		if r.Value != nil || r.Default != nil || gives(r.Nested) {
+			return true
+		}
+	}
+	return false
+}
+
+// required reports whether block or nested attribute name of b must be in
+// the request, its rules rs: a default, or rules that fill it, make it
+// optional.
+func required(b tofu.Block, name string, r rule) bool {
+	if r.Default != nil || r.Value != nil {
+		return false
+	}
+	if nb, ok := b.Blocks[name]; ok {
+		return nb.MinItems > 0 && !fillable(nb, r.Nested)
+	}
+	a, ok := b.Attributes[name]
+	return ok && a.Usage == tofu.UsageRequired && (a.Nested == nil || !fillable(*a.Nested, r.Nested))
+}
+
+// mandatory reports whether the provider requires block or nested
+// attribute name of b, whatever the rules.
+func mandatory(b tofu.Block, name string) bool {
+	if nb, ok := b.Blocks[name]; ok {
+		return nb.MinItems > 0
+	}
+	a, ok := b.Attributes[name]
+	return ok && a.Usage == tofu.UsageRequired
+}
+
 // hasValue reports whether a rule in rs, or under one, fixes a value.
 func hasValue(rs map[string]rule) bool {
 	for _, r := range rs {
@@ -138,7 +196,7 @@ func creatable(b tofu.Block, rs map[string]rule, prefix string) error {
 			}
 		}
 		for _, bn := range sortedKeys(nb.Blocks) {
-			if sub := r.Nested[bn]; nb.Blocks[bn].MinItems > 0 && sub.Default == nil && !hasValue(sub.Nested) {
+			if sub := r.Nested[bn]; required(nb.Block, bn, sub) && !hasValue(sub.Nested) {
 				return fmt.Errorf("a value creates %s when the request has none, but %s needs the block %s", path, path, bn)
 			}
 		}
@@ -193,7 +251,7 @@ func holds(b tofu.Block, rs map[string]rule, el map[string]any, path string) err
 		a, r := b.Attributes[name], rs[name]
 		v := el[name]
 		if absent(v) {
-			if a.Usage == tofu.UsageRequired && r.Value == nil && r.Default == nil {
+			if required(b, name, r) {
 				return fmt.Errorf("gives no %s, which %s needs", name, path)
 			}
 			continue
@@ -210,7 +268,7 @@ func holds(b tofu.Block, rs map[string]rule, el map[string]any, path string) err
 		nb, r := b.Blocks[name], rs[name]
 		v := el[name]
 		if absent(v) {
-			if nb.MinItems > 0 && r.Default == nil && !hasValue(r.Nested) {
+			if required(b, name, r) && !hasValue(r.Nested) {
 				return fmt.Errorf("gives no block %s, which %s needs", name, path)
 			}
 			continue

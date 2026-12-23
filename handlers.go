@@ -409,7 +409,9 @@ func applyBlock(b tofu.Block, rs map[string]rule, t, prefix, namespace string, s
 			continue
 		}
 		if len(r.Nested) > 0 {
-			v, err := applyNested(nb, r.Nested, t, path, namespace, spec, config[name], prior[name])
+			// A required block the rules fill: created when the request has none.
+			create := !required(b, name, r) && mandatory(b, name)
+			v, err := applyNested(nb, r.Nested, create, t, path, namespace, spec, config[name], prior[name])
 			if err != nil {
 				return nil, err
 			}
@@ -433,13 +435,14 @@ func applyBlock(b tofu.Block, rs map[string]rule, t, prefix, namespace string, s
 // applyNested applies the rules rs to each object of block nb in v: a
 // default fills the objects there are; a value, under blocks of one object
 // only, creates the object when there is none, or the state would not hold
-// it. prior gives the current values of blocks of one object, and of a map's
+// it; create makes one too, for a required block whose rules fill it.
+// prior gives the current values of blocks of one object, and of a map's
 // objects by key: a list's are not matched with the request's.
-func applyNested(nb tofu.NestedBlock, rs map[string]rule, t, path, namespace string, spec map[string]any, v, prior any) (any, error) {
+func applyNested(nb tofu.NestedBlock, rs map[string]rule, create bool, t, path, namespace string, spec map[string]any, v, prior any) (any, error) {
 	switch nb.Nesting {
 	case tofu.NestingSingle, tofu.NestingGroup:
 		el, _ := v.(map[string]any)
-		if el == nil && !hasValue(rs) {
+		if el == nil && !hasValue(rs) && !create {
 			return v, nil
 		}
 		p, _ := prior.(map[string]any)
@@ -447,7 +450,7 @@ func applyNested(nb tofu.NestedBlock, rs map[string]rule, t, path, namespace str
 	case tofu.NestingList, tofu.NestingSet:
 		list, _ := v.([]any)
 		if len(list) == 0 {
-			if !unique(nb) || !hasValue(rs) {
+			if !create && (!unique(nb) || !hasValue(rs)) {
 				return v, nil
 			}
 			list = []any{map[string]any{}}

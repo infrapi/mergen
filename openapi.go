@@ -256,7 +256,7 @@ func specSchema(b tofu.Block, rs map[string]rule, top bool) object {
 		}
 		secret(s, attr)
 		props[name] = s
-		if attr.Usage == tofu.UsageRequired && (!ruled || r.Default == nil) {
+		if required(b, name, r) {
 			req = append(req, name)
 		}
 	}
@@ -268,7 +268,7 @@ func specSchema(b tofu.Block, rs map[string]rule, top bool) object {
 		s := nest(nb.Nesting, specSchema(nb.Block, r.Nested, false), nb.MinItems, nb.MaxItems)
 		r.apply(s) // a block's rule: a description, a default
 		props[name] = s
-		if nb.MinItems > 0 && r.Default == nil {
+		if required(b, name, r) {
 			req = append(req, name)
 		}
 	}
