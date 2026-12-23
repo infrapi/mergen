@@ -416,3 +416,26 @@ func TestBlockRulesSchema(t *testing.T) {
 	assert.Empty(t, fixed, "nothing under a hidden block is listed")
 	assert.NotContains(t, example(alertmanager, rs, true), "route")
 }
+
+// A nested attribute takes hidden and default together, as a block does.
+func TestHiddenDefaultNestedAttribute(t *testing.T) {
+	src := "resources:\n  grafana_folder:\n    attributes:\n" +
+		"      settings:\n        hidden: true\n        default: '{\"region\": \"emea-\" + ns}'\n"
+	all, _, err := testParseRules(src, map[string]tofu.Block{"grafana_folder": alertmanager})
+	require.NoError(t, err)
+	rs := all["grafana_folder"]
+
+	assert.NotContains(t, specSchema(alertmanager, rs, true)["properties"], "settings", "no caller sets it")
+	assert.NotContains(t, stateSchema(alertmanager, rs)["properties"], "settings", "no answer shows it")
+	got, err := applyRules(alertmanager, rs, "mimir_alertmanager_config", "acme", map[string]any{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"region": "emea-acme"}, got["settings"], "the provider gets it")
+	assert.NotContains(t, visible(alertmanager, rs, map[string]any{"settings": got["settings"]}), "settings")
+	assert.False(t, shownChange(alertmanager, rs, "settings.region"))
+
+	_, _, err = testParseRules("resources:\n  grafana_folder:\n    attributes:\n"+
+		"      settings:\n        hidden: true\n        default: '{\"zone\": \"a\"}'\n",
+		map[string]tofu.Block{"grafana_folder": alertmanager})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "which is no object")
+}
