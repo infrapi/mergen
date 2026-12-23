@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -46,15 +45,7 @@ func (h *handlers) plan(c *gin.Context, p provider, t string, prior *tofu.Resour
 		return
 	}
 	b, rs := h.api.types[t], h.api.rules[t]
-	shown := func(path string) bool {
-		name := path
-		if i := strings.IndexAny(name, ".["); i >= 0 {
-			name = name[:i]
-		}
-		a, ok := b.Attributes[name]
-		r := rs[name]
-		return (!ok || !a.WriteOnly) && !r.Hidden && !r.IgnoreDrift
-	}
+	shown := func(path string) bool { return shownChange(b, rs, path) }
 	out := planView{Changes: []changeView{}, Unknown: []string{}, Planned: visible(b, rs, pl.Planned)}
 	for _, ch := range pl.Changes {
 		if shown(ch.Path) {
@@ -74,4 +65,32 @@ func (h *handlers) plan(c *gin.Context, p provider, t string, prior *tofu.Resour
 		out.Current = h.view(t, *prior)
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// shownChange reports whether a dry run shows the change at path: none
+// under a write-only attribute, nor one a rule hides or ignores, at any
+// level.
+func shownChange(b tofu.Block, rs map[string]rule, path string) bool {
+	for _, name := range pathNames(path) {
+		if a, ok := b.Attributes[name]; ok {
+			r := rs[name]
+			if a.WriteOnly || r.Hidden || r.IgnoreDrift {
+				return false
+			}
+			if a.Nested == nil {
+				return true
+			}
+			b, rs = a.Nested.Block, r.Nested
+			continue
+		}
+		nb, ok := b.Blocks[name]
+		if !ok {
+			return true
+		}
+		if rs[name].Hidden {
+			return false
+		}
+		b, rs = nb.Block, rs[name].Nested
+	}
+	return true
 }

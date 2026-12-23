@@ -39,9 +39,16 @@ type rule struct {
 	MaxLength   *int
 	Enum        []string
 	Description string
+
+	// Nested are the rules inside the block or nested attribute of that
+	// name, by attribute: a dotted path, such as
+	// network_interface.ip_config.address, is a rule two levels down. A
+	// rule that only leads there has nothing else set.
+	Nested map[string]rule
 }
 
-// rules are per resource type, then per attribute.
+// rules are per resource type, then per attribute, nested ones in
+// [rule.Nested].
 type rules map[string]map[string]rule
 
 // errorRule turns a provider's error into the HTTP error it stands for.
@@ -57,10 +64,13 @@ type errorRule struct {
 }
 
 // expr is a compiled CEL expression, with its text for the contract and for
-// error messages.
+// error messages, the type it gives, and whether it reads no variable, which
+// lets the type of its one result be checked at start.
 type expr struct {
-	source string
-	prog   cel.Program
+	source   string
+	prog     cel.Program
+	out      *cel.Type
+	constant bool
 }
 
 // valueEnv compiles value expressions, which see the namespace only, as ns:
@@ -89,23 +99,44 @@ func parseRules(f configFile, filename string, types map[string]tofu.Block) (rul
 	for t, tr := range f.Types {
 		b := types[t]
 		out[t] = map[string]rule{}
-		for name, ar := range tr.Attributes {
-			where := fmt.Sprintf("%s: resources.%s.attributes.%s", filename, t, name)
-			attr, ok := b.Attributes[name]
-			// Only ignore_drift applies to what the provider alone sets.
-			onlyDrift := ar.IgnoreDrift && ar.Value == nil && ar.Default == nil && !ar.Hidden && ar.Pattern == "" &&
-				ar.MinLength == nil && ar.MaxLength == nil && len(ar.Enum) == 0 && ar.Description == ""
-			if !ok || (attr.Usage == tofu.UsageComputed && !onlyDrift) {
-				return nil, nil, fmt.Errorf("%s: %s has no attribute %q a caller could set", where, t, name)
-			}
-			r, err := compileRule(ar, b)
+		for path, ar := range tr.Attributes {
+			where := fmt.Sprintf("%s: resources.%s.attributes.%s", filename, t, path)
+			tg, err := resolve(t, b, path)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s: %w", where, err)
 			}
-			if r.Hidden && attr.Usage == tofu.UsageRequired && r.Value == nil && r.Default == nil {
+			attr := tg.attr
+			// A whole object, or several: what checks a string does not apply.
+			switch {
+			case tg.whole == "block" && (ar.IgnoreDrift || wholeRefuses(ar)):
+				return nil, nil, fmt.Errorf("%s: %s is a block: it takes a default, hidden or a description only", where, path)
+			case tg.whole == "nested attribute" && wholeRefuses(ar):
+				return nil, nil, fmt.Errorf("%s: %s is a nested attribute: it takes a default, hidden, ignore_drift or a description only", where, path)
+			}
+			// Only ignore_drift applies to what the provider alone sets.
+			onlyDrift := ar.IgnoreDrift && ar.Value == nil && ar.Default == nil && !ar.Hidden && ar.Pattern == "" &&
+				ar.MinLength == nil && ar.MaxLength == nil && len(ar.Enum) == 0 && ar.Description == ""
+			if attr.Usage == tofu.UsageComputed && !onlyDrift {
+				return nil, nil, fmt.Errorf("%s: %s has no attribute %q a caller could set", where, t, path)
+			}
+			if ar.Value != nil && tg.repeated != "" {
+				return nil, nil, fmt.Errorf("%s: value fixes one attribute and decides the namespace: %s is repeated", where, tg.repeated)
+			}
+			r, err := compileRule(ar, b, attr)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s: %w", where, err)
+			}
+			required := attr.Usage == tofu.UsageRequired || (tg.whole == "block" && attr.Nested.MinItems > 0)
+			if r.Hidden && required && r.Value == nil && r.Default == nil {
 				return nil, nil, fmt.Errorf("%s: a required attribute can be hidden only with a value or a default", where)
 			}
-			out[t][name] = r
+			place(out[t], tg.segs, r)
+		}
+		if err := creatable(b, out[t], ""); err != nil {
+			return nil, nil, fmt.Errorf("%s: resources.%s.attributes: %w", filename, t, err)
+		}
+		if err := complete(b, out[t], ""); err != nil {
+			return nil, nil, fmt.Errorf("%s: resources.%s.attributes.%w", filename, t, err)
 		}
 	}
 
@@ -132,7 +163,15 @@ func parseRules(f configFile, filename string, types map[string]tofu.Block) (rul
 	return out, errs, nil
 }
 
-func compileRule(ar attributeRule, b tofu.Block) (rule, error) {
+// wholeRefuses reports whether ar sets what a block or a nested attribute
+// does not take: a value, or a string's constraints.
+func wholeRefuses(ar attributeRule) bool {
+	return ar.Value != nil || ar.Pattern != "" || ar.MinLength != nil || ar.MaxLength != nil || len(ar.Enum) > 0
+}
+
+// compileRule compiles the rule of attribute attr, its expressions reading
+// spec as b, the resource type's block, holds it.
+func compileRule(ar attributeRule, b tofu.Block, attr tofu.Attribute) (rule, error) {
 	r := rule{
 		Hidden:      ar.Hidden,
 		IgnoreDrift: ar.IgnoreDrift,
@@ -163,6 +202,17 @@ func compileRule(ar attributeRule, b tofu.Block) (rule, error) {
 			return rule{}, fmt.Errorf("pattern: %w", err)
 		}
 	}
+	want := impliedType(attr)
+	if r.Value != nil {
+		if err := r.fits(r.Value, want); err != nil {
+			return rule{}, fmt.Errorf("value: %w", err)
+		}
+	}
+	if r.Default != nil {
+		if err := r.fits(r.Default, want); err != nil {
+			return rule{}, fmt.Errorf("default: %w", err)
+		}
+	}
 	return r, nil
 }
 
@@ -190,7 +240,15 @@ func compile(env *cel.Env, source string) (*expr, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &expr{source: source, prog: prog}, nil
+	// A variable is a reference with a name and no overload: ns or spec.
+	constant := true
+	for _, ref := range checked.NativeRep().ReferenceMap() {
+		if ref.Name != "" && len(ref.OverloadIDs) == 0 {
+			constant = false
+			break
+		}
+	}
+	return &expr{source: source, prog: prog, out: checked.OutputType(), constant: constant}, nil
 }
 
 // checkReads makes sure a default reads spec only as spec.<attribute>, of

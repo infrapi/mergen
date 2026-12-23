@@ -234,8 +234,8 @@ func jsonContent(description string, schema object) object {
 
 // specSchema is what a caller may send: every attribute the configuration
 // takes, but not those only the provider sets (computed), nor id, nor those
-// a rule fixes. rs are the rules of the resource type; top is false inside
-// nested blocks, where no rule applies.
+// a rule fixes. rs are the rules of the block, a resource type's at the top
+// level, where top is true, those of the nested block's objects below.
 func specSchema(b tofu.Block, rs map[string]rule, top bool) object {
 	props := object{}
 	var req []string
@@ -246,7 +246,7 @@ func specSchema(b tofu.Block, rs map[string]rule, top bool) object {
 		}
 		var s object
 		if attr.Nested != nil {
-			s = nest(attr.Nested.Nesting, specSchema(attr.Nested.Block, nil, false), 0, 0)
+			s = nest(attr.Nested.Nesting, specSchema(attr.Nested.Block, r.Nested, false), 0, 0)
 		} else {
 			s = typeSchema(attr.Type)
 		}
@@ -261,8 +261,14 @@ func specSchema(b tofu.Block, rs map[string]rule, top bool) object {
 		}
 	}
 	for name, nb := range b.Blocks {
-		props[name] = nest(nb.Nesting, specSchema(nb.Block, nil, false), nb.MinItems, nb.MaxItems)
-		if nb.MinItems > 0 {
+		r := rs[name]
+		if r.Hidden {
+			continue
+		}
+		s := nest(nb.Nesting, specSchema(nb.Block, r.Nested, false), nb.MinItems, nb.MaxItems)
+		r.apply(s) // a block's rule: a description, a default
+		props[name] = s
+		if nb.MinItems > 0 && r.Default == nil {
 			req = append(req, name)
 		}
 	}
@@ -286,8 +292,8 @@ func secret(s object, attr tofu.Attribute) {
 
 // stateSchema is what the provider reports back: every attribute, sensitive
 // ones included, which the caller may need (a token the provider creates);
-// write-only and hidden ones left out. rs are the rules of the resource type,
-// nil inside nested blocks.
+// write-only and hidden ones left out. rs are the rules of the block, the
+// nested blocks' below.
 func stateSchema(b tofu.Block, rs map[string]rule) object {
 	props := object{}
 	for name, attr := range b.Attributes {
@@ -296,7 +302,7 @@ func stateSchema(b tofu.Block, rs map[string]rule) object {
 		}
 		var s object
 		if attr.Nested != nil {
-			s = nest(attr.Nested.Nesting, stateSchema(attr.Nested.Block, nil), 0, 0)
+			s = nest(attr.Nested.Nesting, stateSchema(attr.Nested.Block, rs[name].Nested), 0, 0)
 		} else {
 			s = typeSchema(attr.Type)
 		}
@@ -305,7 +311,10 @@ func stateSchema(b tofu.Block, rs map[string]rule) object {
 		props[name] = s
 	}
 	for name, nb := range b.Blocks {
-		props[name] = nest(nb.Nesting, stateSchema(nb.Block, nil), 0, 0)
+		if rs[name].Hidden {
+			continue
+		}
+		props[name] = nest(nb.Nesting, stateSchema(nb.Block, rs[name].Nested), 0, 0)
 	}
 	return object{"type": "object", "properties": props}
 }
