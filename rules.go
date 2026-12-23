@@ -134,7 +134,7 @@ func parseRules(f configFile, filename string, types map[string]tofu.Block) (rul
 			}
 			place(out[t], tg.segs, r)
 		}
-		if err := creatable(b, out[t], ""); err != nil {
+		if err := creatable(b, out[t], "", false); err != nil {
 			return nil, nil, fmt.Errorf("%s: resources.%s.attributes: %w", filename, t, err)
 		}
 		if err := complete(b, out[t], ""); err != nil {

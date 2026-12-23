@@ -62,6 +62,20 @@ var alertmanager = tofu.Block{
 				}},
 			},
 		}},
+		// An optional block of one object that requires source, and a
+		// required block of one object in it.
+		"inhibit": {Nesting: tofu.NestingList, MaxItems: 1, Block: tofu.Block{
+			Attributes: map[string]tofu.Attribute{
+				"source": {Usage: tofu.UsageRequired, Type: cty.String},
+				"equal":  {Usage: tofu.UsageOptional, Type: cty.String},
+			},
+			Blocks: map[string]tofu.NestedBlock{
+				"target": {Nesting: tofu.NestingList, MinItems: 1, MaxItems: 1, Block: tofu.Block{Attributes: map[string]tofu.Attribute{
+					"match": {Usage: tofu.UsageRequired, Type: cty.String},
+					"regex": {Usage: tofu.UsageOptional, Type: cty.String},
+				}}},
+			},
+		}},
 		"matchers": {Nesting: tofu.NestingMap, Block: tofu.Block{Attributes: map[string]tofu.Attribute{
 			"value": {Usage: tofu.UsageOptional, Type: cty.String},
 		}}},
@@ -123,7 +137,7 @@ func TestParseNestedRulesRejects(t *testing.T) {
 		"a block":              {attr("receiver.webhook_configs", "        pattern: x\n"), "receiver.webhook_configs is a block: it takes a default, hidden or a description only"},
 		"value under repeated": {attr("receiver.webhook_configs.url", "        value: '\"https://a.example.com/\"'\n"), "value fixes one attribute and decides the namespace: receiver is repeated"},
 		"value under a map":    {attr("matchers.value", "        value: '\"x\"'\n"), "matchers is repeated"},
-		"value creates":        {attr("route.group_wait", "        value: '\"30s\"'\n"), "a value creates route when the request has none, but route needs receiver"},
+		"value creates":        {attr("inhibit.equal", "        value: '\"x\"'\n"), "a value creates inhibit when the request has none, but inhibit needs source"},
 		"empty segment":        {attr("global..smtp_from", "        pattern: x\n"), `global has no block or attribute ""`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -502,4 +516,34 @@ func TestRequiredBlockFilled(t *testing.T) {
 	got, err = applyRules(alertmanager, many["grafana_folder"], "mimir_alertmanager_config", "acme", map[string]any{}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []any{map[string]any{"name": "acme"}}, got["receiver"])
+}
+
+// A value under a block the contract requires creates nothing: the request
+// gives the block. Under an optional block, what Mergen may create must
+// have all it requires, blocks it requires included.
+func TestCreatableRequiredBlocks(t *testing.T) {
+	types := map[string]tofu.Block{"grafana_folder": alertmanager}
+	rules := func(lines ...string) string {
+		src := "resources:\n  grafana_folder:\n    attributes:\n"
+		for _, l := range lines {
+			src += "      " + l + "\n"
+		}
+		return src
+	}
+	_, _, err := testParseRules(rules("route.group_wait: {value: '\"30s\"'}"), types)
+	require.NoError(t, err, "route is in every request, with its receiver")
+
+	_, _, err = testParseRules(rules("inhibit.source: {value: ns}"), types)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "a value creates inhibit when the request has none, but inhibit needs the block target")
+
+	_, _, err = testParseRules(rules("inhibit.source: {value: ns}", "inhibit.target.regex: {value: '\"x\"'}"), types)
+	require.Error(t, err, "target is required, but in an inhibit Mergen may create")
+	assert.Contains(t, err.Error(), "a value creates inhibit.target when the request has none, but inhibit.target needs match")
+
+	all, _, err := testParseRules(rules("inhibit.source: {value: ns}", "inhibit.target.match: {value: '\"alertname\"'}"), types)
+	require.NoError(t, err)
+	got, err := applyRules(alertmanager, all["grafana_folder"], "mimir_alertmanager_config", "acme", map[string]any{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"source": "acme", "target": []any{map[string]any{"match": "alertname"}}}}, got["inhibit"])
 }

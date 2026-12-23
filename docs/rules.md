@@ -69,8 +69,10 @@ A rule applies to the attribute in each object of the blocks on its path:
 A block of one object is a single or a group, or a list or set of at most
 one, as SDKv2 providers write a single block. `value` decides which
 namespace a resource belongs to, which a repeated block would leave
-unclear. As it creates the blocks on its path, their other required
-attributes need a `value` or a `default`. A data source takes no dotted
+unclear. As it creates the optional blocks on its path, their other
+required attributes and blocks need a `value` or a `default`; a block the
+contract requires is in every request and never created, unless the block
+it is in may be. A data source takes no dotted
 path, its arguments coming in the query. On an update, the current value
 wins over a default in a block of one object or in a map's object of the
 same key; a list's objects are not matched with the request's.

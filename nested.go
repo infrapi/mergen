@@ -176,8 +176,10 @@ func hasValue(rs map[string]rule) bool {
 
 // creatable checks that a value under a block can create it when the
 // request has none: the block's other required attributes and blocks have
-// a value or a default.
-func creatable(b tofu.Block, rs map[string]rule, prefix string) error {
+// a value or a default. A block the contract requires is in every request,
+// and never created, unless the block it is in may be: inParent says that
+// the objects of b may be created.
+func creatable(b tofu.Block, rs map[string]rule, prefix string, inParent bool) error {
 	for _, name := range sortedKeys(rs) {
 		r := rs[name]
 		// A block's default gives it first, complete checks what it holds.
@@ -189,18 +191,20 @@ func creatable(b tofu.Block, rs map[string]rule, prefix string) error {
 			continue
 		}
 		path := joinPath(prefix, name)
-		for _, an := range sortedKeys(nb.Attributes) {
-			sub := r.Nested[an]
-			if nb.Attributes[an].Usage == tofu.UsageRequired && sub.Value == nil && sub.Default == nil {
-				return fmt.Errorf("a value creates %s when the request has none, but %s needs %s: give it a value or a default", path, path, an)
+		created := inParent || !required(b, name, r)
+		if created {
+			for _, an := range sortedKeys(nb.Attributes) {
+				if required(nb.Block, an, r.Nested[an]) {
+					return fmt.Errorf("a value creates %s when the request has none, but %s needs %s: give it a value or a default", path, path, an)
+				}
+			}
+			for _, bn := range sortedKeys(nb.Blocks) {
+				if sub := r.Nested[bn]; required(nb.Block, bn, sub) && !hasValue(sub.Nested) {
+					return fmt.Errorf("a value creates %s when the request has none, but %s needs the block %s", path, path, bn)
+				}
 			}
 		}
-		for _, bn := range sortedKeys(nb.Blocks) {
-			if sub := r.Nested[bn]; required(nb.Block, bn, sub) && !hasValue(sub.Nested) {
-				return fmt.Errorf("a value creates %s when the request has none, but %s needs the block %s", path, path, bn)
-			}
-		}
-		if err := creatable(nb.Block, r.Nested, path); err != nil {
+		if err := creatable(nb.Block, r.Nested, path, created); err != nil {
 			return err
 		}
 	}
