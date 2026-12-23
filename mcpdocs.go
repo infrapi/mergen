@@ -171,6 +171,9 @@ func blockRows(w *strings.Builder, name string, nb tofu.NestedBlock, r rule) {
 	by := "you, optional"
 	if nb.MinItems > 0 && r.Default == nil {
 		by = "you, required"
+		if fillable(nb, rs) {
+			by = "you, optional: the rules fill it"
+		}
 	}
 	fmt.Fprintf(w, "| `%s` | %s | %s | %s |\n", name, nestingName(nb.Nesting), by, notes(tofu.Attribute{Description: nb.Description}, r, false))
 	for _, sub := range sortedKeys(nb.Attributes) {
@@ -258,7 +261,7 @@ func example(b tofu.Block, rs map[string]rule, top bool) map[string]any {
 	out := map[string]any{}
 	for name, attr := range b.Attributes {
 		r := rs[name]
-		if attr.Usage != tofu.UsageRequired || (top && name == "id") || r.Value != nil || r.Hidden || r.Default != nil {
+		if !required(b, name, r) || (top && name == "id") || r.Hidden {
 			continue
 		}
 		switch {
@@ -271,7 +274,7 @@ func example(b tofu.Block, rs map[string]rule, top bool) map[string]any {
 		}
 	}
 	for name, nb := range b.Blocks {
-		if nb.MinItems > 0 && rs[name].Default == nil && !rs[name].Hidden {
+		if required(b, name, rs[name]) && !rs[name].Hidden {
 			out[name] = repeat(nb.Nesting, example(nb.Block, rs[name].Nested, false))
 		}
 	}

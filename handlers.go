@@ -381,6 +381,7 @@ func applyBlock(b tofu.Block, rs map[string]rule, t, prefix, namespace string, s
 	}
 	for name, r := range rs {
 		path := joinPath(prefix, name)
+		defaulted := false
 		switch {
 		case r.Value != nil:
 			v, err := r.Value.eval(namespace, spec)
@@ -401,20 +402,31 @@ func applyBlock(b tofu.Block, rs map[string]rule, t, prefix, namespace string, s
 				return nil, infraerrors.Invalid("%s: derived from %s: %v", path, r.Default.source, err)
 			}
 			config[name] = v
-		}
-		if len(r.Nested) == 0 {
-			continue
+			defaulted = true
 		}
 		nb, ok := nestedOf(b, name)
-		if !ok {
+		if !ok || (len(r.Nested) == 0 && !defaulted) {
 			continue
 		}
-		v, err := applyNested(nb, r.Nested, t, path, namespace, spec, config[name], prior[name])
-		if err != nil {
-			return nil, err
+		if len(r.Nested) > 0 {
+			// A required block the rules fill: created when the request has none.
+			create := !required(b, name, r) && mandatory(b, name)
+			v, err := applyNested(nb, r.Nested, create, t, path, namespace, spec, config[name], prior[name])
+			if err != nil {
+				return nil, err
+			}
+			if v != nil {
+				config[name] = v
+			}
 		}
-		if v != nil {
-			config[name] = v
+		// A default the start could not evaluate: what it gave, with the
+		// rules under it applied, must hold what the block requires.
+		if defaulted {
+			for _, el := range elements(nb, config[name]) {
+				if err := holds(nb.Block, nil, el, path); err != nil {
+					return nil, infraerrors.New(http.StatusInternalServerError, "rules", "%s.%s: the default %s %v: fix the API's configuration", t, path, r.Default.source, err)
+				}
+			}
 		}
 	}
 	return config, nil
@@ -423,13 +435,14 @@ func applyBlock(b tofu.Block, rs map[string]rule, t, prefix, namespace string, s
 // applyNested applies the rules rs to each object of block nb in v: a
 // default fills the objects there are; a value, under blocks of one object
 // only, creates the object when there is none, or the state would not hold
-// it. prior gives the current values of blocks of one object, and of a map's
+// it; create makes one too, for a required block whose rules fill it.
+// prior gives the current values of blocks of one object, and of a map's
 // objects by key: a list's are not matched with the request's.
-func applyNested(nb tofu.NestedBlock, rs map[string]rule, t, path, namespace string, spec map[string]any, v, prior any) (any, error) {
+func applyNested(nb tofu.NestedBlock, rs map[string]rule, create bool, t, path, namespace string, spec map[string]any, v, prior any) (any, error) {
 	switch nb.Nesting {
 	case tofu.NestingSingle, tofu.NestingGroup:
 		el, _ := v.(map[string]any)
-		if el == nil && !hasValue(rs) {
+		if el == nil && !hasValue(rs) && !create {
 			return v, nil
 		}
 		p, _ := prior.(map[string]any)
@@ -437,7 +450,7 @@ func applyNested(nb tofu.NestedBlock, rs map[string]rule, t, path, namespace str
 	case tofu.NestingList, tofu.NestingSet:
 		list, _ := v.([]any)
 		if len(list) == 0 {
-			if !unique(nb) || !hasValue(rs) {
+			if !create && (!unique(nb) || !hasValue(rs)) {
 				return v, nil
 			}
 			list = []any{map[string]any{}}

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zclconf/go-cty/cty"
 
+	infraerrors "github.com/infrapi/kut/pkg/errors"
 	"github.com/infrapi/kut/pkg/tofu"
 )
 
@@ -59,6 +60,20 @@ var alertmanager = tofu.Block{
 						}}},
 					},
 				}},
+			},
+		}},
+		// An optional block of one object that requires source, and a
+		// required block of one object in it.
+		"inhibit": {Nesting: tofu.NestingList, MaxItems: 1, Block: tofu.Block{
+			Attributes: map[string]tofu.Attribute{
+				"source": {Usage: tofu.UsageRequired, Type: cty.String},
+				"equal":  {Usage: tofu.UsageOptional, Type: cty.String},
+			},
+			Blocks: map[string]tofu.NestedBlock{
+				"target": {Nesting: tofu.NestingList, MinItems: 1, MaxItems: 1, Block: tofu.Block{Attributes: map[string]tofu.Attribute{
+					"match": {Usage: tofu.UsageRequired, Type: cty.String},
+					"regex": {Usage: tofu.UsageOptional, Type: cty.String},
+				}}},
 			},
 		}},
 		"matchers": {Nesting: tofu.NestingMap, Block: tofu.Block{Attributes: map[string]tofu.Attribute{
@@ -122,7 +137,7 @@ func TestParseNestedRulesRejects(t *testing.T) {
 		"a block":              {attr("receiver.webhook_configs", "        pattern: x\n"), "receiver.webhook_configs is a block: it takes a default, hidden or a description only"},
 		"value under repeated": {attr("receiver.webhook_configs.url", "        value: '\"https://a.example.com/\"'\n"), "value fixes one attribute and decides the namespace: receiver is repeated"},
 		"value under a map":    {attr("matchers.value", "        value: '\"x\"'\n"), "matchers is repeated"},
-		"value creates":        {attr("route.group_wait", "        value: '\"30s\"'\n"), "a value creates route when the request has none, but route needs receiver"},
+		"value creates":        {attr("inhibit.equal", "        value: '\"x\"'\n"), "a value creates inhibit when the request has none, but inhibit needs source"},
 		"empty segment":        {attr("global..smtp_from", "        pattern: x\n"), `global has no block or attribute ""`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -444,4 +459,91 @@ func TestHiddenDefaultNestedAttribute(t *testing.T) {
 		map[string]tofu.Block{"grafana_folder": alertmanager})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "which is no object")
+}
+
+// A default that reads ns is checked at start for a sample namespace; one
+// that reads the request, when a request gives it.
+func TestBlockDefaultReadingVariables(t *testing.T) {
+	types := map[string]tofu.Block{"grafana_folder": alertmanager}
+	_, _, err := testParseRules("resources:\n  grafana_folder:\n    attributes:\n"+
+		"      route:\n        hidden: true\n        default: '[{\"receiver\": ns}]'\n", types)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "route: default: gives no group_wait, which route needs")
+
+	all, _, err := testParseRules("resources:\n  grafana_folder:\n    attributes:\n"+
+		"      route:\n        default: '[{\"receiver\": spec.templates[0]}]'\n", types)
+	require.NoError(t, err, "what reads spec is known per request")
+	_, err = applyRules(alertmanager, all["grafana_folder"], "mimir_alertmanager_config", "acme",
+		map[string]any{"templates": []any{"ops"}}, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "route: the default")
+	assert.Contains(t, err.Error(), "gives no group_wait, which route needs")
+	assert.Equal(t, 500, infraerrors.ErrorCode(err), "the API's configuration, not the caller's request")
+}
+
+// A required block of one object whose rules give all it requires may be
+// left out: it is created, the rules filling it.
+func TestRequiredBlockFilled(t *testing.T) {
+	src := "resources:\n  grafana_folder:\n    attributes:\n" +
+		"      route.receiver:\n        default: '\"probe-\" + ns'\n" +
+		"      route.group_wait:\n        default: '\"30s\"'\n"
+	all, _, err := testParseRules(src, map[string]tofu.Block{"grafana_folder": alertmanager})
+	require.NoError(t, err)
+	rs := all["grafana_folder"]
+
+	assert.NotContains(t, specSchema(alertmanager, rs, true)["required"], "route")
+	assert.NotContains(t, example(alertmanager, rs, true), "route")
+	got, err := applyRules(alertmanager, rs, "mimir_alertmanager_config", "acme", map[string]any{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"receiver": "probe-acme", "group_wait": "30s"}}, got["route"])
+
+	got, err = applyRules(alertmanager, rs, "mimir_alertmanager_config", "acme",
+		map[string]any{"route": []any{map[string]any{"receiver": "ops", "group_by": []any{"a"}}}}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"receiver": "ops", "group_by": []any{"a"}, "group_wait": "30s"}}, got["route"],
+		"a block the request gives is filled as before")
+
+	// One required attribute left without a rule: the block stays required.
+	half, _, err := testParseRules("resources:\n  grafana_folder:\n    attributes:\n"+
+		"      route.receiver:\n        default: ns\n", map[string]tofu.Block{"grafana_folder": alertmanager})
+	require.NoError(t, err)
+	assert.Contains(t, specSchema(alertmanager, half["grafana_folder"], true)["required"], "route")
+
+	// A list that needs one object at least gets one.
+	many, _, err := testParseRules("resources:\n  grafana_folder:\n    attributes:\n"+
+		"      receiver.name:\n        default: ns\n", map[string]tofu.Block{"grafana_folder": alertmanager})
+	require.NoError(t, err)
+	got, err = applyRules(alertmanager, many["grafana_folder"], "mimir_alertmanager_config", "acme", map[string]any{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"name": "acme"}}, got["receiver"])
+}
+
+// A value under a block the contract requires creates nothing: the request
+// gives the block. Under an optional block, what Mergen may create must
+// have all it requires, blocks it requires included.
+func TestCreatableRequiredBlocks(t *testing.T) {
+	types := map[string]tofu.Block{"grafana_folder": alertmanager}
+	rules := func(lines ...string) string {
+		src := "resources:\n  grafana_folder:\n    attributes:\n"
+		for _, l := range lines {
+			src += "      " + l + "\n"
+		}
+		return src
+	}
+	_, _, err := testParseRules(rules("route.group_wait: {value: '\"30s\"'}"), types)
+	require.NoError(t, err, "route is in every request, with its receiver")
+
+	_, _, err = testParseRules(rules("inhibit.source: {value: ns}"), types)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "a value creates inhibit when the request has none, but inhibit needs the block target")
+
+	_, _, err = testParseRules(rules("inhibit.source: {value: ns}", "inhibit.target.regex: {value: '\"x\"'}"), types)
+	require.Error(t, err, "target is required, but in an inhibit Mergen may create")
+	assert.Contains(t, err.Error(), "a value creates inhibit.target when the request has none, but inhibit.target needs match")
+
+	all, _, err := testParseRules(rules("inhibit.source: {value: ns}", "inhibit.target.match: {value: '\"alertname\"'}"), types)
+	require.NoError(t, err)
+	got, err := applyRules(alertmanager, all["grafana_folder"], "mimir_alertmanager_config", "acme", map[string]any{}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"source": "acme", "target": []any{map[string]any{"match": "alertname"}}}}, got["inhibit"])
 }

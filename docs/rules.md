@@ -63,17 +63,36 @@ A rule applies to the attribute in each object of the blocks on its path:
 | setting | in a block of one object | in a repeated block (list, set, map) |
 |---|---|---|
 | `pattern`, `minLength`, `maxLength`, `enum`, `description`, `hidden`, `ignore_drift` | yes | yes, in each object |
-| `default` | yes | yes, in each object the request holds; it creates none |
+| `default` | yes | yes, in each object the request holds; it creates none, but see below |
 | `value` | yes; it creates the objects on its path the request lacks | refused at start |
 
 A block of one object is a single or a group, or a list or set of at most
 one, as SDKv2 providers write a single block. `value` decides which
 namespace a resource belongs to, which a repeated block would leave
-unclear. As it creates the blocks on its path, their other required
-attributes need a `value` or a `default`. A data source takes no dotted
+unclear. As it creates the optional blocks on its path, their other
+required attributes and blocks need a `value` or a `default`; a block the
+contract requires is in every request and never created, unless the block
+it is in may be. A data source takes no dotted
 path, its arguments coming in the query. On an update, the current value
 wins over a default in a block of one object or in a map's object of the
 same key; a list's objects are not matched with the request's.
+
+A block the provider requires, of one object at least (`MinItems` 0 or
+1), whose rules give everything it requires, a `value` or a `default` on
+each required attribute and block, is optional in the contract: when the
+request leaves it out, it is created and the rules fill it.
+
+```yaml
+resources:
+  compute_instance:
+    attributes:
+      metadata.name:          # metadata: required, its one required attribute name
+        default: '"vm-" + ns'
+```
+
+A request without `metadata` gets `[{"name": "vm-acme"}]`, the
+provider's own defaults added to it; one with `metadata: [{"zone": "b"}]`
+gets the name too.
 
 ### A whole block
 
@@ -104,9 +123,11 @@ resources:
 - `hidden` leaves the block out of the contract, so a request that sends
   it is refused, and out of the answer and the dry run. A required block is
   hidden only with a default.
-- The start checks a default that reads no variable: its form, and the
-  attributes and blocks its objects require, unless a rule under the block
-  gives them. A default that reads `ns` is checked by its type only.
+- The start checks a default's form, and the attributes and blocks its
+  objects require, unless a rule under the block gives them; one that
+  reads `ns` is evaluated for a sample namespace. One that reads
+  `spec.<attribute>` is checked when a request gives it: what it lacks is
+  an error of the API's configuration, a 500, not the caller's.
 
 ## Types
 
